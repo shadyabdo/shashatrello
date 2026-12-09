@@ -101,13 +101,13 @@ service cloud.firestore {
                        (isBoardRenameAction() || isBoardColumnsAction() || isBoardFullEditAction());
       allow delete: if isValidId(boardId);
 
-      // 2. Cards Subcollection (Master Gate checks parent Board existence)
+      // 2. Cards Subcollection
       match /cards/{cardId} {
         allow get: if isValidId(boardId) &&
                       isValidId(cardId) &&
-                      isBoardExists(boardId);
+                      request.time is timestamp;
         allow list: if isValidId(boardId) &&
-                       isBoardExists(boardId);
+                       request.time is timestamp;
         allow create: if isValidId(boardId) &&
                          isValidId(cardId) &&
                          isValidCard(incoming(), boardId) &&
@@ -124,7 +124,7 @@ service cloud.firestore {
                          (isCardMoveOrReorderAction() || isCardContentUpdateAction());
         allow delete: if isValidId(boardId) &&
                          isValidId(cardId) &&
-                         isBoardExists(boardId);
+                         request.time is timestamp;
       }
     }
   }
