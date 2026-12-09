@@ -35,8 +35,6 @@ import {
   canUserSeeBoard,
   canUserSeeColumn,
   signInWithEmailPassword,
-  signInWithGoogle,
-  autoSetupAdminWithGoogle,
   autoSetupAdminWithEmailPassword,
   createDepartmentInFirestore,
   updateDepartmentInFirestore,
@@ -116,7 +114,7 @@ function formatAuthErrorArabic(err: unknown): { text: string; isOperationNotAllo
   if (code === 'auth/operation-not-allowed' || msg.includes('operation-not-allowed')) {
     return {
       isOperationNotAllowed: true,
-      text: 'مزود تسجيل الدخول بالبريد وكلمة المرور (Email/Password) غير مفعّل حالياً في Firebase Console. يمكنك تفعيله من إعدادات Authentication أو استخدام الدخول التلقائي السريع عبر Google أدناه.',
+      text: 'مزود تسجيل الدخول بالبريد وكلمة المرور (Email/Password) غير مفعّل حالياً في Firebase Console. يرجى تفعيله من إعدادات Authentication ← Sign-in method.',
     };
   }
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
@@ -134,21 +132,6 @@ function formatAuthErrorArabic(err: unknown): { text: string; isOperationNotAllo
   if (code === 'auth/email-already-in-use') {
     return { isOperationNotAllowed: false, text: 'هذا البريد الإلكتروني مستخدم بالفعل.' };
   }
-  if (code === 'auth/popup-closed-by-user') {
-    return { isOperationNotAllowed: false, text: 'تم إغلاق نافذة Google قبل إتمام تسجيل الدخول.' };
-  }
-  if (code === 'auth/popup-blocked') {
-    return {
-      isOperationNotAllowed: false,
-      text: 'تم حظر نافذة تسجيل الدخول المنبثقة بواسطة المتصفح. يرجى السماح بالنوافذ المنبثقة لهذا الموقع ثم المحاولة مرة أخرى.',
-    };
-  }
-  if (code === 'auth/cancelled-popup-request') {
-    return {
-      isOperationNotAllowed: false,
-      text: 'تم إلغاء طلب تسجيل الدخول السابق. يرجى المحاولة مرة أخرى.',
-    };
-  }
   if (code === 'auth/web-storage-unsupported') {
     return {
       isOperationNotAllowed: false,
@@ -165,12 +148,6 @@ function formatAuthErrorArabic(err: unknown): { text: string; isOperationNotAllo
     return {
       isOperationNotAllowed: false,
       text: 'النطاق الحالي غير مصرح به في إعدادات Firebase Auth (Authorized Domains).',
-    };
-  }
-  if (msg.includes('Pending promise was never set')) {
-    return {
-      isOperationNotAllowed: false,
-      text: 'تعذر إكمال نافذة تسجيل الدخول عبر Google. يرجى التأكد من السماح بالنوافذ المنبثقة والمحاولة مرة أخرى.',
     };
   }
   return { isOperationNotAllowed: false, text: msg || 'تعذر إتمام تسجيل الدخول، حاول مرة أخرى.' };
@@ -219,30 +196,8 @@ export function AuthScreen({ onSessionUpdated }: { onSessionUpdated?: () => void
     }
     setLoading(true);
     try {
-      const res = await autoSetupAdminWithEmailPassword(adminEmail, adminPassword, adminName);
-      if (res.needsVerification) {
-        setInfoNotice(
-          'تم إنشاء حساب المدير وإرسال رابط التحقق لبريدك. فعّل الرابط ثم حدّث الصفحة، أو اضغط زر Google بالأسفل للدخول كمدير فوراً.'
-        );
-      }
+      await autoSetupAdminWithEmailPassword(adminEmail, adminPassword, adminName);
       onSessionUpdated?.();
-    } catch (err) {
-      setErrorInfo(formatAuthErrorArabic(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleGoogleLogin = async (isAdminFlow: boolean) => {
-    setErrorInfo(null);
-    setInfoNotice(null);
-    setLoading(true);
-    try {
-      if (isAdminFlow) {
-        await autoSetupAdminWithGoogle();
-      } else {
-        await signInWithGoogle();
-      }
     } catch (err) {
       setErrorInfo(formatAuthErrorArabic(err));
     } finally {
@@ -301,7 +256,7 @@ export function AuthScreen({ onSessionUpdated }: { onSessionUpdated?: () => void
             }`}
           >
             <Shield className="w-4 h-4" />
-            <span>دخول المدير التلقائي</span>
+            <span>دخول المدير</span>
           </button>
         </div>
 
@@ -346,104 +301,69 @@ export function AuthScreen({ onSessionUpdated }: { onSessionUpdated?: () => void
           </AnimatePresence>
 
           {mode === 'user' ? (
-            <>
-              <form onSubmit={handleUserEmailSubmit} className="space-y-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-gray-300 mb-1.5">
-                    البريد الإلكتروني (Gmail / Email)
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-gray-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="user@gmail.com"
-                      dir="ltr"
-                      className="w-full pr-9 pl-3 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
+            <form onSubmit={handleUserEmailSubmit} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-gray-300 mb-1.5">
+                  البريد الإلكتروني (Gmail / Email)
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-gray-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="user@gmail.com"
+                    dir="ltr"
+                    className="w-full pr-9 pl-3 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                  />
                 </div>
+              </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-gray-300 mb-1.5">كلمة المرور</label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-gray-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type={showPass ? 'text' : 'password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      dir="ltr"
-                      className="w-full pr-9 pl-9 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPass(!showPass)}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
-                    >
-                      {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-300 mb-1.5">كلمة المرور</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-gray-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    dir="ltr"
+                    className="w-full pr-9 pl-9 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass(!showPass)}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                  >
+                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
-                  <span>تسجيل الدخول</span>
-                </button>
-              </form>
-
-              <div className="relative py-1 flex items-center">
-                <div className="flex-1 border-t border-[#3A3A3A]" />
-                <span className="px-3 text-[11px] text-gray-500">أو عبر حساب Google</span>
-                <div className="flex-1 border-t border-[#3A3A3A]" />
               </div>
 
               <button
-                type="button"
-                onClick={() => handleGoogleLogin(false)}
+                type="submit"
                 disabled={loading}
-                className="w-full py-2.5 bg-[#303030] hover:bg-[#3A3A3A] border border-[#464646] text-white rounded-xl text-sm font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                <Sparkles className="w-4 h-4 text-blue-400" />
-                <span>الدخول بحساب Gmail (Google)</span>
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
+                <span>تسجيل الدخول بالبريد وكلمة المرور</span>
               </button>
-            </>
+            </form>
           ) : (
             <>
               <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 space-y-1">
                 <div className="font-bold flex items-center gap-1.5 text-amber-300">
                   <Shield className="w-4 h-4" />
-                  <span>تهيئة حساب المدير التلقائي</span>
+                  <span>دخول المدير بالبريد وكلمة المرور</span>
                 </div>
                 <p className="text-[11px] text-amber-200/85 leading-relaxed">
-                  عند تسجيل الدخول ببريد المدير المعتمد (
+                  أدخل بريد المدير المعتمد (
                   <span className="font-mono text-white" dir="ltr">
                     {BOOTSTRAP_ADMIN_EMAIL}
                   </span>
-                  )، يقوم النظام بإنشاء حساب المدير وتجهيز الأقسام الافتراضية تلقائياً وفتح لوحة التحكم الكاملة لك.
+                  ) وكلمة المرور للدخول أو إنشاء حساب المدير تلقائياً.
                 </p>
-              </div>
-
-              {/* 1-Click Google Admin Button (Immediate, works even before Email/Password toggle) */}
-              <button
-                type="button"
-                onClick={() => handleGoogleLogin(true)}
-                disabled={loading}
-                className="w-full py-3 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-sm font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
-                <span>فتح حساب المدير تلقائياً (Google)</span>
-              </button>
-
-              <div className="relative py-1 flex items-center">
-                <div className="flex-1 border-t border-[#3A3A3A]" />
-                <span className="px-3 text-[11px] text-gray-500">أو بالبريد وكلمة المرور</span>
-                <div className="flex-1 border-t border-[#3A3A3A]" />
               </div>
 
               <form onSubmit={handleAdminEmailSubmit} className="space-y-3">
@@ -458,7 +378,7 @@ export function AuthScreen({ onSessionUpdated }: { onSessionUpdated?: () => void
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-300 mb-1">بريد المدير</label>
+                  <label className="block text-xs font-medium text-gray-300 mb-1">بريد المدير (Gmail / Email)</label>
                   <input
                     type="email"
                     value={adminEmail}
@@ -490,10 +410,10 @@ export function AuthScreen({ onSessionUpdated }: { onSessionUpdated?: () => void
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-2.5 bg-[#303030] hover:bg-[#3A3A3A] border border-amber-500/40 text-amber-200 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="w-full py-3 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-sm font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                 >
-                  <KeyRound className="w-4 h-4 text-amber-400" />
-                  <span>إنشاء / دخول المدير بالبريد والباسوورد</span>
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
+                  <span>دخول / تفعيل حساب المدير</span>
                 </button>
               </form>
             </>

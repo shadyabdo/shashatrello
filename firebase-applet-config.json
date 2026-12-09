@@ -1,12 +1,12 @@
 {
-  "projectId": "ivory-coast-54cnq",
-  "appId": "1:826242921045:web:b539a3c04d1c1fb9fedadc",
-  "apiKey": "AIzaSyBySfmoW1gotO9m9D2wVDRV-WtOUjXvbw4",
-  "authDomain": "ivory-coast-54cnq.firebaseapp.com",
+  "projectId": "gen-lang-client-0652748165",
+  "appId": "1:761610857071:web:2f24a7599136e6b529fb9a",
+  "apiKey": "AIzaSyDT8FpIUGy4qBdVzinKaQYPyLd3IABtpMI",
+  "authDomain": "gen-lang-client-0652748165.firebaseapp.com",
   "firestoreDatabaseId": "ai-studio-shashatrello-77373b19-207a-4859-bd37-feb04d1b3c01",
-  "storageBucket": "ivory-coast-54cnq.firebasestorage.app",
-  "messagingSenderId": "826242921045",
+  "storageBucket": "gen-lang-client-0652748165.firebasestorage.app",
+  "messagingSenderId": "761610857071",
   "measurementId": "",
-  "oAuthClientId": "826242921045-hlhv5jk673gbkt1bb2npuh3s10kg2107.apps.googleusercontent.com",
+  "oAuthClientId": "761610857071-hi1s8n74rt9hbegkshl838sheadt4e2v.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

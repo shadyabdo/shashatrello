@@ -135,8 +135,10 @@ try {
 }
 export const auth = authInstance;
 
-export const BOOTSTRAP_ADMIN_EMAIL = 'yasreb2465@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAIL = 'shadyfirebase@mail.com';
 export const BOOTSTRAP_ADMIN_EMAILS = [
+  'shadyfirebase@mail.com',
+  'shadyfirebase@gmail.com',
   'yasreb2465@gmail.com',
   'qwertyuiop88vm@gmail.com',
 ] as const;
@@ -689,11 +691,11 @@ export async function autoSetupAdminWithEmailPassword(
   email: string,
   password: string,
   displayName?: string
-): Promise<{ user: User; needsVerification: boolean }> {
+): Promise<{ user: User }> {
   const cleanEmail = email.trim().toLowerCase();
   try {
     const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
-    return { user: cred.user, needsVerification: !cred.user.emailVerified };
+    return { user: cred.user };
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code || '';
     if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') {
@@ -702,14 +704,13 @@ export async function autoSetupAdminWithEmailPassword(
       }
       const created = await createUserWithEmailAndPassword(auth, cleanEmail, password);
       if (displayName?.trim()) {
-        await updateProfile(created.user, { displayName: clampString(displayName, 120) });
+        try {
+          await updateProfile(created.user, { displayName: clampString(displayName, 120) });
+        } catch {
+          // ignore
+        }
       }
-      try {
-        await sendEmailVerification(created.user);
-      } catch {
-        // ignore verification email throttle
-      }
-      return { user: created.user, needsVerification: !created.user.emailVerified };
+      return { user: created.user };
     }
     throw err;
   }
@@ -727,27 +728,7 @@ export interface WorkspaceSession {
 
 export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSession> {
   const email = (user.email || '').trim().toLowerCase();
-  const isBootstrapped = isBootstrappedAdminEmail(email) && user.emailVerified;
-
-  if (isBootstrappedAdminEmail(email) && !user.emailVerified) {
-    // Check if an /admins doc already exists for this UID
-    try {
-      const existingAdmin = await getDoc(doc(db, 'admins', user.uid));
-      if (!existingAdmin.exists()) {
-        return {
-          isAdmin: false,
-          profile: null,
-          needsEmailVerificationForAdmin: true,
-        };
-      }
-    } catch {
-      return {
-        isAdmin: false,
-        profile: null,
-        needsEmailVerificationForAdmin: true,
-      };
-    }
-  }
+  const isBootstrapped = isBootstrappedAdminEmail(email);
 
   let hasAdminDoc = false;
   try {
@@ -860,8 +841,8 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
     }
   }
 
-  // If regular user has verified email and no managedUsers profile yet, claim invite if exists
-  if (!profile && !isAdmin && user.emailVerified && email) {
+  // If regular user has signed in and has no managedUsers profile yet, claim invite if exists
+  if (!profile && !isAdmin && email) {
     try {
       const inviteQ = query(
         collection(db, 'userInvites'),
@@ -1588,29 +1569,143 @@ export async function ensureFixedClientsBoardInFirestore(
   try {
     const boardRef = doc(db, 'boards', FIXED_CLIENTS_BOARD_ID);
     const snap = await getDoc(boardRef);
-    if (snap.exists()) return;
+    if (!snap.exists()) {
+      const defaultColumns: ColumnMeta[] = [
+        { id: 'clients-col-new', title: 'عملاء جدد', ...EMPTY_VISIBILITY },
+        { id: 'clients-col-followup', title: 'قيد المتابعة', ...EMPTY_VISIBILITY },
+        { id: 'clients-col-approved', title: 'عملاء معتمدون', ...EMPTY_VISIBILITY },
+      ].map((c) => parseColumnMeta(c as unknown as Record<string, unknown>));
 
-    const defaultColumns: ColumnMeta[] = [
-      { id: 'clients-col-new', title: 'عملاء جدد', ...EMPTY_VISIBILITY },
-      { id: 'clients-col-followup', title: 'قيد المتابعة', ...EMPTY_VISIBILITY },
-      { id: 'clients-col-approved', title: 'عملاء معتمدون', ...EMPTY_VISIBILITY },
-    ].map((c) => parseColumnMeta(c as unknown as Record<string, unknown>));
+      const visibleTo = computeBoardVisibleTo(EMPTY_VISIBILITY, allUsers, auth.currentUser?.uid);
+      await setDoc(boardRef, {
+        title: 'العملاء',
+        boardKind: 'clients',
+        isFixed: true,
+        columns: defaultColumns.map(sanitizeColumnMeta),
+        visibilityMode: 'system',
+        allowedDepartmentIds: [],
+        deniedDepartmentIds: [],
+        allowedUserIds: [],
+        deniedUserIds: [],
+        visibleTo,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
 
-    const visibleTo = computeBoardVisibleTo(EMPTY_VISIBILITY, allUsers, auth.currentUser?.uid);
-    await setDoc(boardRef, {
-      title: 'العملاء',
-      boardKind: 'clients',
-      isFixed: true,
-      columns: defaultColumns.map(sanitizeColumnMeta),
-      visibilityMode: 'system',
-      allowedDepartmentIds: [],
-      deniedDepartmentIds: [],
-      allowedUserIds: [],
-      deniedUserIds: [],
-      visibleTo,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    // Ensure Starter Project Board exists
+    const starterBoardId = 'board-starter-project';
+    const starterRef = doc(db, 'boards', starterBoardId);
+    const starterSnap = await getDoc(starterRef);
+    if (!starterSnap.exists()) {
+      const starterCols: ColumnMeta[] = [
+        { id: 'starter-col-todo', title: 'قائمة المهام', ...EMPTY_VISIBILITY },
+        { id: 'starter-col-progress', title: 'قيد التنفيذ', ...EMPTY_VISIBILITY },
+        { id: 'starter-col-done', title: 'مكتمل', ...EMPTY_VISIBILITY },
+      ].map((c) => parseColumnMeta(c as unknown as Record<string, unknown>));
+
+      const visibleTo = computeBoardVisibleTo(EMPTY_VISIBILITY, allUsers, auth.currentUser?.uid);
+      await setDoc(starterRef, {
+        title: 'مشروعي الأول',
+        boardKind: 'standard',
+        isFixed: false,
+        columns: starterCols.map(sanitizeColumnMeta),
+        visibilityMode: 'system',
+        allowedDepartmentIds: [],
+        deniedDepartmentIds: [],
+        allowedUserIds: [],
+        deniedUserIds: [],
+        visibleTo,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const sampleCard1: CardModel = {
+        id: 'card-sample-1',
+        title: 'مراجعة خطة العمل والمهام المطلوبة',
+        description: 'توزيع المهام بين أعضاء الفريق ومتابعة الإنجاز اليومي.',
+        priority: 'high',
+        completed: false,
+        checklist: [
+          { id: 'chk-1', text: 'إنشاء الأعمدة والمهام', done: true },
+          { id: 'chk-2', text: 'تحديد مواعيد التسليم والأولويات', done: false },
+        ],
+        createdAt: new Date().toISOString(),
+      };
+      await setDoc(
+        doc(db, 'boards', starterBoardId, 'cards', 'card-sample-1'),
+        buildCardCreatePayload(starterBoardId, 'starter-col-todo', 0, sampleCard1, visibleTo)
+      );
+
+      const sampleCard2: CardModel = {
+        id: 'card-sample-2',
+        title: 'تنفيذ التصاميم والواجهات',
+        description: 'تطوير شاشات النظام وتحسين تجربة المستخدم بدقة.',
+        priority: 'medium',
+        completed: false,
+        createdAt: new Date().toISOString(),
+      };
+      await setDoc(
+        doc(db, 'boards', starterBoardId, 'cards', 'card-sample-2'),
+        buildCardCreatePayload(starterBoardId, 'starter-col-progress', 0, sampleCard2, visibleTo)
+      );
+    }
+
+    // Ensure standard Department Boards exist
+    const defaultDeptBoards = [
+      {
+        id: 'board-dept-dev',
+        title: 'لوحة التطوير والبرمجة',
+        cols: [
+          { id: 'col-dev-1', title: 'تطوير الواجهة الأمامية', departmentId: 'dept-dev' },
+          { id: 'col-dev-2', title: 'برمجة الأنظمة الخلفية', departmentId: 'dept-dev' },
+          { id: 'col-dev-3', title: 'مراجعة الكود والنشر', departmentId: 'dept-dev' },
+        ],
+      },
+      {
+        id: 'board-dept-design',
+        title: 'لوحة التصميم والواجهة',
+        cols: [
+          { id: 'col-des-1', title: 'أفكار ورسومات أولية', departmentId: 'dept-design' },
+          { id: 'col-des-2', title: 'تصميم الشاشات والـ UI', departmentId: 'dept-design' },
+          { id: 'col-des-3', title: 'اعتماد الواجهات النهائية', departmentId: 'dept-design' },
+        ],
+      },
+      {
+        id: 'board-dept-ops',
+        title: 'لوحة الإدارة والتشغيل',
+        cols: [
+          { id: 'col-ops-1', title: 'تخطيط ومتابعة المشاريع', departmentId: 'dept-ops' },
+          { id: 'col-ops-2', title: 'المهام اليومية الجارية', departmentId: 'dept-ops' },
+          { id: 'col-ops-3', title: 'التقارير المعتمدة', departmentId: 'dept-ops' },
+        ],
+      },
+    ];
+
+    for (const dBoard of defaultDeptBoards) {
+      const dRef = doc(db, 'boards', dBoard.id);
+      const dSnap = await getDoc(dRef);
+      if (!dSnap.exists()) {
+        const dCols: ColumnMeta[] = dBoard.cols.map((c) =>
+          parseColumnMeta({ ...EMPTY_VISIBILITY, ...c } as unknown as Record<string, unknown>)
+        );
+        const visibleTo = computeBoardVisibleTo(EMPTY_VISIBILITY, allUsers, auth.currentUser?.uid);
+        await setDoc(dRef, {
+          title: dBoard.title,
+          boardKind: 'standard',
+          isFixed: false,
+          columns: dCols.map(sanitizeColumnMeta),
+          visibilityMode: 'system',
+          allowedDepartmentIds: [],
+          deniedDepartmentIds: [],
+          allowedUserIds: [],
+          deniedUserIds: [],
+          visibleTo,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

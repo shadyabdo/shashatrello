@@ -33,10 +33,14 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerifiedEmail() && (
-        request.auth.token.email == 'yasreb2465@gmail.com' ||
-        request.auth.token.email == 'qwertyuiop88vm@gmail.com'
-      );
+      return isSignedIn() &&
+             'email' in request.auth.token &&
+             (
+               request.auth.token.email.lower() == 'shadyfirebase@mail.com' ||
+               request.auth.token.email.lower() == 'shadyfirebase@gmail.com' ||
+               request.auth.token.email.lower() == 'yasreb2465@gmail.com' ||
+               request.auth.token.email.lower() == 'qwertyuiop88vm@gmail.com'
+             );
     }
 
     function isAdmin() {
@@ -249,7 +253,7 @@ service cloud.firestore {
     }
 
     function matchesUserInvite(data, userId) {
-      return isVerifiedEmail() &&
+      return isSignedIn() &&
              'inviteId' in data &&
              isValidId(data.inviteId) &&
              exists(/databases/$(database)/documents/userInvites/$(data.inviteId)) &&
@@ -330,8 +334,8 @@ service cloud.firestore {
 
     // 4. User Invites (Admin creates; verified email user can query own invite)
     match /userInvites/{inviteId} {
-      allow get: if isValidId(inviteId) && (isAdmin() || (isVerifiedEmail() && existing().email == request.auth.token.email));
-      allow list: if isAdmin() || (isVerifiedEmail() && existing().email == request.auth.token.email);
+      allow get: if isValidId(inviteId) && (isAdmin() || (isSignedIn() && existing().email == request.auth.token.email));
+      allow list: if isAdmin() || (isSignedIn() && existing().email == request.auth.token.email);
       allow create: if isAdmin() &&
                        isValidId(inviteId) &&
                        isValidUserInvite(incoming()) &&
@@ -347,7 +351,7 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'displayName', 'email', 'role', 'departmentIds', 'permissions', 'active', 'updatedAt'
                        ]);
-      allow delete: if isValidId(inviteId) && (isAdmin() || (isVerifiedEmail() && existing().email == request.auth.token.email));
+      allow delete: if isValidId(inviteId) && (isAdmin() || (isSignedIn() && existing().email == request.auth.token.email));
     }
 
     // 5. Notifications (Recipient-scoped reads & mark-read; Admin sends)

@@ -4407,6 +4407,43 @@ function HomeScreen({
         {/* Boards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           <AnimatePresence initial={false}>
+            {isAdmin && (
+              <motion.div
+                layout
+                key="system-users-board-card"
+                initial={{ opacity: 0, scale: 0.93, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.9, y: 8 }}
+                transition={{ duration: 0.24, ease: SMOOTH_EASE }}
+                whileHover={{ y: -4 }}
+                onClick={onOpenUsersBoard}
+                className="group relative bg-[#262626] hover:bg-[#2C2C2C] rounded-2xl p-5 cursor-pointer transition-colors duration-200 border border-blue-500/40 hover:border-blue-400/80"
+              >
+                <div className="flex items-center gap-2.5 mb-4">
+                  <div className="w-3 h-3 rounded-full flex-shrink-0 bg-blue-500" />
+                  <h3 className="text-lg font-bold text-white group-hover:text-blue-300 transition-colors truncate">
+                    بورد المستخدمين والأقسام
+                  </h3>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-300 border border-blue-500/35 flex-shrink-0">
+                    <Shield className="w-2.5 h-2.5" />
+                    بورد النظام
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-4 text-xs text-gray-400 border-t border-[#333333] pt-3">
+                  <span className="flex items-center gap-1.5 text-gray-300">
+                    <Building2 className="w-3.5 h-3.5 text-purple-400" />
+                    {departments.length} أقسام
+                  </span>
+                  <span>·</span>
+                  <span className="flex items-center gap-1.5 text-gray-300">
+                    <Users className="w-3.5 h-3.5 text-blue-400" />
+                    {users.length} مستخدمين
+                  </span>
+                </div>
+              </motion.div>
+            )}
+
             {boards.map((b) => {
               const totalCards =
                 boardCardCounts[b.id] ??
@@ -4716,11 +4753,11 @@ function TaskFlowApp() {
     return unsub;
   }, [firebaseUser, isActiveMember, isAdmin]);
 
-  // 3b. Auto-ensure fixed Clients board ("العملاء") exists for Admin
+  // 3b. Auto-ensure fixed Clients board ("العملاء") and all workspace boards exist for Admin
   useEffect(() => {
     if (!firebaseUser || !isActiveMember || !isAdmin || !boardsLoaded || !managedUsersLoaded) return;
-    const hasClients = firestoreBoards.some((b) => isClientsBoard(b));
-    if (hasClients || ensuringClientsBoardRef.current) return;
+    const hasAllWorkspaceBoards = firestoreBoards.length >= 4;
+    if (hasAllWorkspaceBoards || ensuringClientsBoardRef.current) return;
     ensuringClientsBoardRef.current = true;
     void ensureFixedClientsBoardInFirestore(managedUsers)
       .catch((err) => setAsyncError(err instanceof Error ? err : new Error(String(err))))
@@ -5020,7 +5057,7 @@ function TaskFlowApp() {
             </div>
             <h2 className="text-lg font-bold">مطلوب تأكيد بريد المدير</h2>
             <p className="text-xs text-gray-300 leading-relaxed">
-              تم تسجيل الدخول ببريد المدير (<span className="font-mono text-white" dir="ltr">{firebaseUser.email}</span>)، يرجى تأكيد البريد الإلكتروني عبر الرابط المرسل أو الدخول مباشرة بحساب Google لتفعيل حساب المدير فوراً.
+              تم تسجيل الدخول ببريد المدير (<span className="font-mono text-white" dir="ltr">{firebaseUser.email}</span>)، يرجى تأكيد البريد الإلكتروني لتفعيل حساب المدير.
             </p>
             <div className="flex flex-col gap-2">
               <button
