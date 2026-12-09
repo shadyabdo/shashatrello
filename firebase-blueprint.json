@@ -1,0 +1,187 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private user account profile isolated from public paths (PII protected).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase user UID matching path parameter."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Verified user email address."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://.*",
+          "description": "Optional avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-validated creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-validated last update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "Board": {
+      "title": "Board",
+      "description": "Kanban workspace board belonging to a single owner with bounded column headers.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable UID of the board owner."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Board display title."
+        },
+        "columns": {
+          "type": "array",
+          "description": "Bounded ordered list of column metadata objects {id, title} (max 30).",
+          "maxLength": 30
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-validated creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-validated last update timestamp."
+        }
+      },
+      "required": ["ownerId", "title", "columns", "createdAt", "updatedAt"]
+    },
+    "Card": {
+      "title": "Card",
+      "description": "Task card stored under a parent board with checklists, nested sub-cards, and metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable UID of the card owner."
+        },
+        "boardId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable parent board ID."
+        },
+        "columnId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the column within the board containing this card."
+        },
+        "order": {
+          "type": "number",
+          "description": "Sort position within the column (0 to 1000000)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Card title."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Optional detailed task description."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https?://.*",
+          "description": "Optional HTTP/HTTPS cover image URL."
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional ISO date string."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "description": "Optional task priority."
+        },
+        "checklist": {
+          "type": "array",
+          "maxLength": 100,
+          "description": "Bounded list of checklist items (max 100)."
+        },
+        "subCards": {
+          "type": "array",
+          "maxLength": 50,
+          "description": "Bounded list of nested sub-cards (max 50)."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Completion flag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-validated creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-validated last update timestamp."
+        }
+      },
+      "required": ["ownerId", "boardId", "columnId", "order", "title", "checklist", "subCards", "completed", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/profile": {
+      "schema": {
+        "$ref": "#/entities/UserPrivateProfile"
+      },
+      "description": "Private authenticated user profile document containing PII."
+    },
+    "/boards/{boardId}": {
+      "schema": {
+        "$ref": "#/entities/Board"
+      },
+      "description": "User-owned Kanban boards containing ordered column metadata."
+    },
+    "/boards/{boardId}/cards/{cardId}": {
+      "schema": {
+        "$ref": "#/entities/Card"
+      },
+      "description": "Task cards belonging to a specific Kanban board."
+    }
+  }
+}

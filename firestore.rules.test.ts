@@ -1,0 +1,103 @@
+/**
+ * Phase 0 Security Rules Test Suite Specification for TaskFlow.
+ * Verifies that all "Dirty Dozen" adversarial payloads are rejected with PERMISSION_DENIED.
+ */
+
+export const DIRTY_DOZEN_CASES = [
+  {
+    name: '1. Identity Spoofing on Board Create',
+    path: '/boards/board-1',
+    operation: 'create',
+    auth: { uid: 'attacker', email_verified: true },
+    payload: { ownerId: 'victim', title: 'Hijack', columns: [] },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '2. Unverified Email Write',
+    path: '/boards/board-2',
+    operation: 'create',
+    auth: { uid: 'user1', email_verified: false },
+    payload: { ownerId: 'user1', title: 'Unverified', columns: [] },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '3. Shadow / Ghost Field Injection',
+    path: '/boards/board-3',
+    operation: 'create',
+    auth: { uid: 'user1', email_verified: true },
+    payload: { ownerId: 'user1', title: 'Board', columns: [], isAdmin: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '4. Client Timestamp Forgery',
+    path: '/boards/board-4',
+    operation: 'create',
+    auth: { uid: 'user1', email_verified: true },
+    payload: { ownerId: 'user1', title: 'Board', columns: [], createdAt: '2020-01-01T00:00:00Z', updatedAt: '2020-01-01T00:00:00Z' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '5. Owner Mutation on Update',
+    path: '/boards/board-1',
+    operation: 'update',
+    auth: { uid: 'user1', email_verified: true },
+    payload: { ownerId: 'user2' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '6. Immutable createdAt Tampering',
+    path: '/boards/board-1',
+    operation: 'update',
+    auth: { uid: 'user1', email_verified: true },
+    payload: { createdAt: '2021-01-01T00:00:00Z' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '7. ID Poisoning (Invalid Characters)',
+    path: '/boards/bad$id..injection',
+    operation: 'create',
+    auth: { uid: 'user1', email_verified: true },
+    payload: { ownerId: 'user1', title: 'Board', columns: [] },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '8. Orphaned Card Write (Missing Parent Board)',
+    path: '/boards/missing-board/cards/card-1',
+    operation: 'create',
+    auth: { uid: 'user1', email_verified: true },
+    payload: { ownerId: 'user1', boardId: 'missing-board', columnId: 'col-1', order: 0, title: 'Orphan', checklist: [], subCards: [], completed: false },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '9. Cross-Tenant Card Hijack',
+    path: '/boards/userA-board/cards/card-1',
+    operation: 'get',
+    auth: { uid: 'userB', email_verified: true },
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '10. PII Leak Attempt on Private Profile',
+    path: '/users/userA/private/profile',
+    operation: 'get',
+    auth: { uid: 'userB', email_verified: true },
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '11. Unscoped Board List Query',
+    path: '/boards',
+    operation: 'list',
+    auth: { uid: 'userA', email_verified: true },
+    payload: { where: null },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '12. Base64 / Oversized Image Injection on Card',
+    path: '/boards/board-1/cards/card-12',
+    operation: 'create',
+    auth: { uid: 'user1', email_verified: true },
+    payload: { ownerId: 'user1', boardId: 'board-1', columnId: 'col-1', order: 0, title: 'Img', imageUrl: 'data:image/png;base64,AAAA', checklist: [], subCards: [], completed: false },
+    expected: 'PERMISSION_DENIED',
+  },
+];

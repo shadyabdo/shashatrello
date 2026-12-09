@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { Component, useState, useRef, useEffect, useMemo, type ReactNode } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -47,10 +47,37 @@ import {
   ExternalLink,
   Edit3,
   Palette,
+  LogOut,
+  LogIn,
+  Cloud,
+  AlertTriangle,
+  RefreshCw,
+  Upload,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { v4 as uuidv4 } from 'uuid';
 import confetti from 'canvas-confetti';
+import {
+  auth,
+  signInWithGoogle,
+  signOutUser,
+  upsertPrivateUserProfile,
+  subscribeUserBoards,
+  subscribeBoardCards,
+  createBoardInFirestore,
+  updateBoardMetaInFirestore,
+  deleteBoardFromFirestore,
+  createCardInFirestore,
+  updateCardInFirestore,
+  updateCardsOrderInFirestore,
+  deleteCardFromFirestore,
+  moveCardAcrossBoardsInFirestore,
+  importLocalBoardsToFirestore,
+  getBoardCardsCount,
+  type FirestoreBoardRecord,
+  type FirestoreCardRecord,
+} from './firebase';
 
 const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -524,112 +551,111 @@ export function sortColumnsEmptyLast(columns: Column[]): Column[] {
   return [...nonEmpty, ...empty];
 }
 
-// Initial Data with nested cards demo
-const createInitialData = (): Board[] => {
+// Helper to read any pre-existing local boards for optional one-click cloud migration
+const readSavedLocalBoards = (): Board[] => {
   const saved = localStorage.getItem('trello-boards');
-  if (saved) {
-    try {
-      const parsed = JSON.parse(saved) as Board[];
-      if (Array.isArray(parsed)) {
-        return parsed.map((b) => ({
-          ...b,
-          columns: sortColumnsEmptyLast(b.columns || []),
-        }));
-      }
-    } catch {
-      // fallback
+  if (!saved) return [];
+  try {
+    const parsed = JSON.parse(saved) as Board[];
+    if (Array.isArray(parsed)) {
+      return parsed.map((b) => ({
+        ...b,
+        columns: sortColumnsEmptyLast(b.columns || []),
+      }));
     }
+  } catch {
+    // ignore malformed localStorage
   }
-  return [
+  return [];
+};
+
+const createStarterBoardTemplate = (): Board => ({
+  id: uuidv4(),
+  title: 'مشروعي الأول',
+  createdAt: new Date().toISOString(),
+  columns: [
     {
       id: uuidv4(),
-      title: 'مشروعي الأول',
-      createdAt: new Date().toISOString(),
-      columns: [
+      title: 'قائمة المهام',
+      cards: [
         {
           id: uuidv4(),
-          title: 'قائمة المهام',
-          cards: [
+          title: 'تصميم واجهة المستخدم',
+          description: 'تصميم لوحة التحكم والصفحات التفصيلية للمهام بالدارك مود #1F1F1F',
+          priority: 'high',
+          dueDate: new Date(Date.now() + 86400000 * 2).toISOString(),
+          createdAt: new Date().toISOString(),
+          checklist: [
+            { id: uuidv4(), text: 'تجهيز لوحة الألوان الداكنة #1F1F1F', done: true },
+            { id: uuidv4(), text: 'تحسين تباين النصوص والعناصر بدقة', done: false },
+          ],
+          subCards: [
             {
               id: uuidv4(),
-              title: 'تصميم واجهة المستخدم',
-              description: 'تصميم لوحة التحكم والصفحات التفصيلية للمهام بالدارك مود #1F1F1F',
-              priority: 'high',
-              dueDate: new Date(Date.now() + 86400000 * 2).toISOString(),
+              title: 'تصميم شاشات الموبايل',
+              priority: 'medium',
               createdAt: new Date().toISOString(),
-              checklist: [
-                { id: uuidv4(), text: 'تجهيز لوحة الألوان الداكنة #1F1F1F', done: true },
-                { id: uuidv4(), text: 'تحسين تباين النصوص والعناصر بدقة', done: false },
-              ],
+              checklist: [{ id: uuidv4(), text: 'اختبار اللمس والسحب', done: false }],
               subCards: [
                 {
                   id: uuidv4(),
-                  title: 'تصميم شاشات الموبايل',
-                  priority: 'medium',
+                  title: 'رسم نموذج مبدئي (Wireframe)',
+                  priority: 'low',
+                  completed: true,
                   createdAt: new Date().toISOString(),
-                  checklist: [{ id: uuidv4(), text: 'اختبار اللمس والسحب', done: false }],
-                  subCards: [
-                    {
-                      id: uuidv4(),
-                      title: 'رسم نموذج مبدئي (Wireframe)',
-                      priority: 'low',
-                      completed: true,
-                      createdAt: new Date().toISOString(),
-                    },
-                    {
-                      id: uuidv4(),
-                      title: 'تحديد أحجام الخطوط',
-                      priority: 'medium',
-                      createdAt: new Date().toISOString(),
-                    },
-                  ],
                 },
                 {
                   id: uuidv4(),
-                  title: 'اختيار الخطوط والأيقونات',
-                  completed: true,
-                  priority: 'low',
+                  title: 'تحديد أحجام الخطوط',
+                  priority: 'medium',
                   createdAt: new Date().toISOString(),
                 },
               ],
             },
             {
               id: uuidv4(),
-              title: 'تطوير الـ Backend',
-              priority: 'medium',
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-        {
-          id: uuidv4(),
-          title: 'قيد التنفيذ',
-          cards: [
-            {
-              id: uuidv4(),
-              title: 'إعداد قاعدة البيانات وحفظ الحالة',
-              priority: 'high',
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-        {
-          id: uuidv4(),
-          title: 'مكتمل',
-          cards: [
-            {
-              id: uuidv4(),
-              title: 'تحليل المتطلبات وهيكلة الكروت المتداخلة',
+              title: 'اختيار الخطوط والأيقونات',
               completed: true,
               priority: 'low',
               createdAt: new Date().toISOString(),
             },
           ],
         },
+        {
+          id: uuidv4(),
+          title: 'تطوير الـ Backend',
+          priority: 'medium',
+          createdAt: new Date().toISOString(),
+        },
       ],
     },
-  ];
-};
+    {
+      id: uuidv4(),
+      title: 'قيد التنفيذ',
+      cards: [
+        {
+          id: uuidv4(),
+          title: 'إعداد قاعدة البيانات وحفظ الحالة',
+          priority: 'high',
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    },
+    {
+      id: uuidv4(),
+      title: 'مكتمل',
+      cards: [
+        {
+          id: uuidv4(),
+          title: 'تحليل المتطلبات وهيكلة الكروت المتداخلة',
+          completed: true,
+          priority: 'low',
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    },
+  ],
+});
 
 // Smooth Board Switcher Popup Modal (بدون ظل)
 function BoardSwitcherModal({
@@ -2813,22 +2839,37 @@ function DroppableColumn({
 function BoardView({
   board,
   boards,
-  onUpdateBoard,
-  onUpdateBoards,
+  user,
+  onSignOut,
+  onRenameBoard,
+  onUpdateColumns,
+  onCreateCard,
+  onUpdateCard,
+  onDeleteCard,
+  onReorderCards,
+  onMoveCardAcrossBoards,
   onSelectBoard,
   onOpenCardPage,
   onBack,
 }: {
   board: Board;
   boards: Board[];
-  onUpdateBoard: (board: Board) => void;
-  onUpdateBoards: (boards: Board[]) => void;
+  user: User;
+  onSignOut: () => void;
+  onRenameBoard: (boardId: string, title: string) => void;
+  onUpdateColumns: (boardId: string, columns: { id: string; title: string }[]) => void;
+  onCreateCard: (boardId: string, columnId: string, order: number, card: Card) => void;
+  onUpdateCard: (boardId: string, cardId: string, updates: Partial<Card>) => void;
+  onDeleteCard: (boardId: string, cardId: string) => void;
+  onReorderCards: (boardId: string, items: { cardId: string; columnId: string; order: number }[]) => void;
+  onMoveCardAcrossBoards: (sourceBoardId: string, targetBoardId: string, targetColumnId: string, card: Card) => void;
   onSelectBoard: (boardId: string) => void;
   onOpenCardPage: (cardId: string) => void;
   onBack: () => void;
 }) {
   const [activeCard, setActiveCard] = useState<Card | null>(null);
   const [activeColumn, setActiveColumn] = useState<Column | null>(null);
+  const [dragColumns, setDragColumns] = useState<Column[] | null>(null);
   const [isAddingColumn, setIsAddingColumn] = useState(false);
   const [newColumnTitle, setNewColumnTitle] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -2837,9 +2878,15 @@ function BoardView({
   const [showBoardSwitcher, setShowBoardSwitcher] = useState(false);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
+  const visibleColumns = dragColumns ?? board.columns;
+
   useEffect(() => {
     setEditTitle(board.title);
   }, [board.id, board.title]);
+
+  useEffect(() => {
+    setDragColumns(null);
+  }, [board.id]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -2856,8 +2903,8 @@ function BoardView({
     }
   }, [isEditingTitle]);
 
-  const findTopCard = (cardId: string): { card: Card; columnId: string } | null => {
-    for (const column of board.columns) {
+  const findTopCardIn = (cols: Column[], cardId: string): { card: Card; columnId: string } | null => {
+    for (const column of cols) {
       const card = column.cards.find((c) => c.id === cardId);
       if (card) {
         return { card, columnId: column.id };
@@ -2887,12 +2934,13 @@ function BoardView({
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event;
     const type = active.data.current?.type;
+    setDragColumns(board.columns);
     if (type === 'column') {
       const col = board.columns.find((c) => c.id === active.id);
       if (col) setActiveColumn(col);
       return;
     }
-    const cardInfo = findTopCard(active.id as string);
+    const cardInfo = findTopCardIn(board.columns, active.id as string);
     if (cardInfo) {
       setActiveCard(cardInfo.card);
     }
@@ -2903,17 +2951,18 @@ function BoardView({
     if (!over) return;
     if (active.data.current?.type === 'column') return;
 
+    const currentCols = dragColumns ?? board.columns;
     const activeId = active.id as string;
     const overId = over.id as string;
 
-    const activeCardInfo = findTopCard(activeId);
+    const activeCardInfo = findTopCardIn(currentCols, activeId);
     if (!activeCardInfo) return;
 
-    // Check if dropping over a column drop zone
+    // Check if dropping over a column drop zone (local state only during drag)
     const overData = over.data.current;
     if (overData?.type === 'column-drop' && overData.columnId !== activeCardInfo.columnId) {
       const targetColumnId = overData.columnId as string;
-      const newColumns = board.columns.map((col) => {
+      const newColumns = currentCols.map((col) => {
         if (col.id === activeCardInfo.columnId) {
           return {
             ...col,
@@ -2928,14 +2977,14 @@ function BoardView({
         }
         return col;
       });
-      onUpdateBoard({ ...board, columns: newColumns });
+      setDragColumns(newColumns);
       return;
     }
 
-    // Check if dropping over another card in different column
-    const overCardInfo = findTopCard(overId);
+    // Check if dropping over another card in different column (local state only during drag)
+    const overCardInfo = findTopCardIn(currentCols, overId);
     if (overCardInfo && overCardInfo.columnId !== activeCardInfo.columnId) {
-      const newColumns = board.columns.map((col) => {
+      const newColumns = currentCols.map((col) => {
         if (col.id === activeCardInfo.columnId) {
           return {
             ...col,
@@ -2950,19 +2999,53 @@ function BoardView({
         }
         return col;
       });
-      onUpdateBoard({ ...board, columns: newColumns });
+      setDragColumns(newColumns);
+    }
+  };
+
+  const commitCardPositions = (finalCols: Column[]) => {
+    const prevPositions = new Map<string, { columnId: string; order: number }>();
+    board.columns.forEach((col) => {
+      col.cards.forEach((c, idx) => {
+        prevPositions.set(c.id, { columnId: col.id, order: idx });
+      });
+    });
+
+    const changed: { cardId: string; columnId: string; order: number }[] = [];
+    finalCols.forEach((col) => {
+      col.cards.forEach((c, idx) => {
+        const prev = prevPositions.get(c.id);
+        if (!prev || prev.columnId !== col.id || prev.order !== idx) {
+          changed.push({ cardId: c.id, columnId: col.id, order: idx });
+        }
+      });
+    });
+
+    if (changed.length > 0) {
+      onReorderCards(board.id, changed);
+    }
+
+    const prevColOrder = board.columns.map((c) => c.id).join('|');
+    const nextColOrder = finalCols.map((c) => c.id).join('|');
+    if (prevColOrder !== nextColOrder) {
+      onUpdateColumns(
+        board.id,
+        finalCols.map((c) => ({ id: c.id, title: c.title }))
+      );
     }
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     const activeType = active.data.current?.type;
+    const currentCols = dragColumns ?? board.columns;
     setActiveCard(null);
     setActiveColumn(null);
+    setDragColumns(null);
 
     if (!over) {
       if (activeType !== 'column') {
-        onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(board.columns) });
+        commitCardPositions(sortColumnsEmptyLast(currentCols));
       }
       return;
     }
@@ -2973,89 +3056,118 @@ function BoardView({
     // Column reordering
     if (activeType === 'column') {
       if (activeId !== overId) {
-        const oldIndex = board.columns.findIndex((c) => c.id === activeId);
-        const newIndex = board.columns.findIndex((c) => c.id === overId);
+        const oldIndex = currentCols.findIndex((c) => c.id === activeId);
+        const newIndex = currentCols.findIndex((c) => c.id === overId);
         if (oldIndex !== -1 && newIndex !== -1) {
-          const reordered = arrayMove(board.columns, oldIndex, newIndex);
-          onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(reordered) });
+          const reordered = sortColumnsEmptyLast(arrayMove(currentCols, oldIndex, newIndex));
+          onUpdateColumns(
+            board.id,
+            reordered.map((c) => ({ id: c.id, title: c.title }))
+          );
         }
       }
       return;
     }
 
     // Card reordering within same column + ensure empty columns appear at the end
-    const activeCardInfo = findTopCard(activeId);
-    const overCardInfo = findTopCard(overId);
+    const activeCardInfo = findTopCardIn(currentCols, activeId);
+    const overCardInfo = findTopCardIn(currentCols, overId);
 
     if (!activeCardInfo) {
-      onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(board.columns) });
+      commitCardPositions(sortColumnsEmptyLast(currentCols));
       return;
     }
 
-    let finalColumns = board.columns;
+    let finalColumns = currentCols;
     if (activeId !== overId && overCardInfo && activeCardInfo.columnId === overCardInfo.columnId) {
-      const column = board.columns.find((col) => col.id === activeCardInfo.columnId);
+      const column = currentCols.find((col) => col.id === activeCardInfo.columnId);
       if (column) {
         const oldIndex = column.cards.findIndex((c) => c.id === activeId);
         const newIndex = column.cards.findIndex((c) => c.id === overId);
         const newCards = arrayMove(column.cards, oldIndex, newIndex);
-        finalColumns = board.columns.map((col) =>
+        finalColumns = currentCols.map((col) =>
           col.id === activeCardInfo.columnId ? { ...col, cards: newCards } : col
         );
       }
     }
 
-    onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(finalColumns) });
+    commitCardPositions(sortColumnsEmptyLast(finalColumns));
   };
 
   const handleAddCard = (columnId: string, title: string) => {
+    const col = board.columns.find((c) => c.id === columnId);
+    const nextOrder = col ? col.cards.length : 0;
     const newCard: Card = {
       id: uuidv4(),
       title,
       subCards: [],
+      checklist: [],
+      completed: false,
       createdAt: new Date().toISOString(),
     };
-    const newColumns = board.columns.map((col) =>
-      col.id === columnId ? { ...col, cards: [...col.cards, newCard] } : col
-    );
-    onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(newColumns) });
+    onCreateCard(board.id, columnId, nextOrder, newCard);
+
+    // If this column was previously empty, reorder columns so empty ones stay at the end
+    if (col && col.cards.length === 0) {
+      const simulated = board.columns.map((c) =>
+        c.id === columnId ? { ...c, cards: [newCard] } : c
+      );
+      const sorted = sortColumnsEmptyLast(simulated);
+      const prevIds = board.columns.map((c) => c.id).join('|');
+      const nextIds = sorted.map((c) => c.id).join('|');
+      if (prevIds !== nextIds) {
+        onUpdateColumns(
+          board.id,
+          sorted.map((c) => ({ id: c.id, title: c.title }))
+        );
+      }
+    }
   };
 
-  const handleDeleteCard = (cardId: string) => {
-    const newColumns = board.columns.map((col) => ({
-      ...col,
-      cards: deleteCardFromCards(col.cards, cardId),
-    }));
-    onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(newColumns) });
+  const handleDeleteCard = (cardId: string, columnId: string) => {
+    onDeleteCard(board.id, cardId);
+    const col = board.columns.find((c) => c.id === columnId);
+    if (col && col.cards.length <= 1) {
+      const simulated = board.columns.map((c) =>
+        c.id === columnId ? { ...c, cards: [] } : c
+      );
+      const sorted = sortColumnsEmptyLast(simulated);
+      const prevIds = board.columns.map((c) => c.id).join('|');
+      const nextIds = sorted.map((c) => c.id).join('|');
+      if (prevIds !== nextIds) {
+        onUpdateColumns(
+          board.id,
+          sorted.map((c) => ({ id: c.id, title: c.title }))
+        );
+      }
+    }
   };
 
   const handleUpdateCard = (cardId: string, _colId: string, updates: Partial<Card>) => {
-    const newColumns = board.columns.map((col) => ({
-      ...col,
-      cards: updateCardInCards(col.cards, cardId, updates),
-    }));
-    onUpdateBoard({ ...board, columns: newColumns });
+    onUpdateCard(board.id, cardId, updates);
   };
 
   const handleAddSubCard = (parentId: string, title: string) => {
+    const loc = findCardInBoard(board, parentId);
+    if (!loc) return;
     const newSub: Card = {
       id: uuidv4(),
       title,
       subCards: [],
+      checklist: [],
+      completed: false,
       createdAt: new Date().toISOString(),
     };
-    const newColumns = board.columns.map((col) => ({
-      ...col,
-      cards: addSubCardToCards(col.cards, parentId, newSub),
-    }));
-    onUpdateBoard({ ...board, columns: newColumns });
+    const rootCard = loc.path[0];
+    const updatedRoot = addSubCardToCards([rootCard], parentId, newSub)[0];
+    onUpdateCard(board.id, rootCard.id, { subCards: updatedRoot.subCards || [] });
   };
 
   const handleUpdateColumn = (columnId: string, updates: Partial<Column>) => {
     const newColumns = board.columns.map((col) =>
-      col.id === columnId ? { ...col, ...updates } : col
+      col.id === columnId ? { id: col.id, title: updates.title ?? col.title } : { id: col.id, title: col.title }
     );
-    onUpdateBoard({ ...board, columns: newColumns });
+    onUpdateColumns(board.id, newColumns);
   };
 
   const handleMoveCard = (
@@ -3068,50 +3180,29 @@ function BoardView({
     if (!location) return;
 
     if (targetBoardId === board.id) {
-      // Moving within the same board
-      const newColumns = board.columns.map((col) => {
+      const targetCol = board.columns.find((c) => c.id === targetColumnId);
+      const nextOrder = targetCol ? targetCol.cards.length : 0;
+      onReorderCards(board.id, [{ cardId, columnId: targetColumnId, order: nextOrder }]);
+      const simulated = board.columns.map((col) => {
         if (col.id === currentColId) {
-          return {
-            ...col,
-            cards: deleteCardFromCards(col.cards, cardId),
-          };
+          return { ...col, cards: col.cards.filter((c) => c.id !== cardId) };
         }
         if (col.id === targetColumnId) {
           return { ...col, cards: [...col.cards, location.card] };
         }
         return col;
       });
-      onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(newColumns) });
+      const sorted = sortColumnsEmptyLast(simulated);
+      const prevIds = board.columns.map((c) => c.id).join('|');
+      const nextIds = sorted.map((c) => c.id).join('|');
+      if (prevIds !== nextIds) {
+        onUpdateColumns(
+          board.id,
+          sorted.map((c) => ({ id: c.id, title: c.title }))
+        );
+      }
     } else {
-      // Moving to another board
-      const targetBoard = boards.find((b) => b.id === targetBoardId);
-      if (!targetBoard) return;
-
-      const newCurrentColumns = sortColumnsEmptyLast(
-        board.columns.map((col) =>
-          col.id === currentColId
-            ? { ...col, cards: deleteCardFromCards(col.cards, cardId) }
-            : col
-        )
-      );
-      const updatedCurrentBoard = { ...board, columns: newCurrentColumns };
-
-      const newTargetColumns = sortColumnsEmptyLast(
-        targetBoard.columns.map((col) =>
-          col.id === targetColumnId
-            ? { ...col, cards: [...col.cards, location.card] }
-            : col
-        )
-      );
-      const updatedTargetBoard = { ...targetBoard, columns: newTargetColumns };
-
-      const newBoards = boards.map((b) => {
-        if (b.id === board.id) return updatedCurrentBoard;
-        if (b.id === targetBoardId) return updatedTargetBoard;
-        return b;
-      });
-      onUpdateBoards(newBoards);
-      onUpdateBoard(updatedCurrentBoard);
+      onMoveCardAcrossBoards(board.id, targetBoardId, targetColumnId, location.card);
     }
   };
 
@@ -3122,20 +3213,32 @@ function BoardView({
         title: newColumnTitle.trim(),
         cards: [],
       };
-      onUpdateBoard({ ...board, columns: sortColumnsEmptyLast([...board.columns, newColumn]) });
+      const sorted = sortColumnsEmptyLast([...board.columns, newColumn]);
+      onUpdateColumns(
+        board.id,
+        sorted.map((c) => ({ id: c.id, title: c.title }))
+      );
       setNewColumnTitle('');
       setIsAddingColumn(false);
     }
   };
 
   const handleDeleteColumn = (columnId: string) => {
-    const newColumns = board.columns.filter((col) => col.id !== columnId);
-    onUpdateBoard({ ...board, columns: newColumns });
+    const col = board.columns.find((c) => c.id === columnId);
+    if (col) {
+      col.cards.forEach((card) => {
+        onDeleteCard(board.id, card.id);
+      });
+    }
+    const remaining = board.columns
+      .filter((c) => c.id !== columnId)
+      .map((c) => ({ id: c.id, title: c.title }));
+    onUpdateColumns(board.id, remaining);
   };
 
   const handleSaveTitle = () => {
-    if (editTitle.trim()) {
-      onUpdateBoard({ ...board, title: editTitle.trim() });
+    if (editTitle.trim() && editTitle.trim() !== board.title) {
+      onRenameBoard(board.id, editTitle.trim());
     }
     setIsEditingTitle(false);
   };
@@ -3197,6 +3300,14 @@ function BoardView({
             <ImagePlus className="w-4 h-4 text-emerald-400" />
             <span className="hidden sm:inline">إعدادات الصور</span>
           </button>
+
+          <button
+            onClick={onSignOut}
+            className="flex items-center gap-1.5 text-xs sm:text-sm text-gray-300 hover:text-rose-300 bg-[#303030] hover:bg-rose-500/15 border border-[#444444] hover:border-rose-500/40 px-3 py-1.5 rounded-xl transition-colors"
+            title={`تسجيل الخروج (${user.email || ''})`}
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
@@ -3209,17 +3320,18 @@ function BoardView({
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
           onDragCancel={() => {
+            setDragColumns(null);
             setActiveCard(null);
             setActiveColumn(null);
           }}
         >
           <div className="flex gap-4 h-full items-start">
             <SortableContext
-              items={board.columns.map((c) => c.id)}
+              items={visibleColumns.map((c) => c.id)}
               strategy={horizontalListSortingStrategy}
             >
               <AnimatePresence initial={false}>
-                {board.columns.map((column) => (
+                {visibleColumns.map((column) => (
                   <DroppableColumn
                     key={column.id}
                     column={column}
@@ -3333,11 +3445,27 @@ function BoardView({
 // ==========================================
 function HomeScreen({
   boards,
+  boardCardCounts,
+  user,
+  hasLocalBoardsToImport,
+  isImportingLocal,
+  onImportLocalBoards,
+  onDismissLocalImport,
+  onCreateStarterBoard,
+  onSignOut,
   onSelectBoard,
   onCreateBoard,
   onDeleteBoard,
 }: {
   boards: Board[];
+  boardCardCounts: Record<string, number>;
+  user: User;
+  hasLocalBoardsToImport: boolean;
+  isImportingLocal: boolean;
+  onImportLocalBoards: () => void;
+  onDismissLocalImport: () => void;
+  onCreateStarterBoard: () => void;
+  onSignOut: () => void;
   onSelectBoard: (boardId: string) => void;
   onCreateBoard: (title: string) => void;
   onDeleteBoard: (boardId: string) => void;
@@ -3364,28 +3492,103 @@ function HomeScreen({
     <div className="min-h-screen bg-transparent text-white">
       {/* Header */}
       <header className="bg-[#242424] border-b border-[#333333]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="bg-blue-600 p-2.5 rounded-xl text-white">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="bg-blue-600 p-2.5 rounded-xl text-white flex-shrink-0">
               <BoardIcon className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-xl font-bold text-white tracking-tight">TaskFlow</h1>
-              <p className="text-xs text-gray-400">إدارة المهام والكروت المتداخلة بالدارك مود</p>
+              <p className="text-xs text-gray-400 truncate">
+                مزامنة سحابية آمنة عبر Firebase Firestore
+              </p>
             </div>
           </div>
-          <button
-            onClick={() => setIsCreating(true)}
-            className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            <span>لوحة جديدة</span>
-          </button>
+
+          <div className="flex items-center gap-2.5 flex-shrink-0">
+            <div className="hidden sm:flex items-center gap-2 bg-[#1C1C1C] border border-[#383838] px-3 py-1.5 rounded-xl text-xs text-gray-200">
+              {user.photoURL && (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'User'}
+                  className="w-5 h-5 rounded-full object-cover"
+                />
+              )}
+              <span className="max-w-[140px] truncate font-medium">
+                {user.displayName || user.email}
+              </span>
+            </div>
+
+            <button
+              onClick={() => setIsCreating(true)}
+              className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              <span>لوحة جديدة</span>
+            </button>
+
+            <button
+              onClick={onSignOut}
+              className="p-2 bg-[#303030] hover:bg-rose-500/15 text-gray-300 hover:text-rose-300 border border-[#444444] hover:border-rose-500/40 rounded-xl transition-colors"
+              title="تسجيل الخروج"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+        {/* Optional One-Click Import Banner for Pre-existing Local Boards */}
+        <AnimatePresence initial={false}>
+          {hasLocalBoardsToImport && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+              animate={{ opacity: 1, height: 'auto', marginBottom: 24 }}
+              exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+              transition={{ duration: 0.24, ease: SMOOTH_EASE }}
+              className="overflow-hidden"
+            >
+              <div className="bg-[#262626] border border-blue-500/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 bg-blue-500/15 border border-blue-500/30 rounded-xl text-blue-400 flex-shrink-0">
+                    <Cloud className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-white">
+                      تم العثور على لوحات مهام محفوظة محلياً
+                    </h3>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      يمكنك رفعها إلى قاعدة بيانات Firebase الخاصة بحسابك لمزامنتها والاحتفاظ بها.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <button
+                    onClick={onImportLocalBoards}
+                    disabled={isImportingLocal}
+                    className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-medium transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {isImportingLocal ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>استيراد إلى Firebase</span>
+                  </button>
+                  <button
+                    onClick={onDismissLocalImport}
+                    className="px-3 py-2 border border-[#444444] hover:bg-[#333333] text-gray-300 rounded-xl text-xs transition-colors"
+                  >
+                    تجاهل
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Create Board Inline */}
         <AnimatePresence initial={false}>
           {isCreating && (
@@ -3438,7 +3641,9 @@ function HomeScreen({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           <AnimatePresence initial={false}>
             {boards.map((b) => {
-              const totalCards = b.columns.reduce((acc, col) => acc + col.cards.length, 0);
+              const totalCards =
+                boardCardCounts[b.id] ??
+                b.columns.reduce((acc, col) => acc + col.cards.length, 0);
               return (
                 <motion.div
                   layout
@@ -3493,18 +3698,27 @@ function HomeScreen({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}
               transition={{ duration: 0.24, ease: SMOOTH_EASE }}
-              className="text-center py-16 bg-[#262626]/60 border border-dashed border-[#444444] rounded-2xl"
+              className="text-center py-16 bg-[#262626]/60 border border-dashed border-[#444444] rounded-2xl px-4"
             >
               <BoardIcon className="w-12 h-12 text-gray-500 mx-auto mb-3" />
               <h3 className="text-lg font-bold text-white mb-1">لا توجد لوحات عمل بعد</h3>
-              <p className="text-sm text-gray-400 mb-4">أنشئ لوحة جديدة لبدء تنظيم مهامك</p>
-              <button
-                onClick={() => setIsCreating(true)}
-                className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إنشاء لوحة أولى</span>
-              </button>
+              <p className="text-sm text-gray-400 mb-5">أنشئ لوحة جديدة أو ابدأ بلوحة نموذجية جاهزة</p>
+              <div className="flex items-center justify-center gap-3 flex-wrap">
+                <button
+                  onClick={() => setIsCreating(true)}
+                  className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إنشاء لوحة أولى</span>
+                </button>
+                <button
+                  onClick={onCreateStarterBoard}
+                  className="bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] text-gray-200 hover:text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <span>إضافة لوحة نموذجية</span>
+                </button>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -3514,64 +3728,319 @@ function HomeScreen({
 }
 
 // ==========================================
-// MAIN APP ROOT
+// REACT ERROR BOUNDARY FOR FIRESTORE ERRORS
 // ==========================================
-export default function App() {
-  const [boards, setBoards] = useState<Board[]>(createInitialData);
+interface ErrorBoundaryState {
+  error: Error | null;
+}
+
+class FirebaseErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      let parsedMsg = this.state.error.message;
+      try {
+        const json = JSON.parse(this.state.error.message);
+        if (json?.error) parsedMsg = json.error;
+      } catch {
+        // use raw message
+      }
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4 text-white">
+          <div className="bg-[#262626] border border-rose-500/40 rounded-2xl p-6 max-w-md w-full text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-bold">حدث خطأ في الاتصال بقاعدة البيانات</h2>
+            <p className="text-xs text-gray-300 leading-relaxed break-words" dir="ltr">
+              {parsedMsg}
+            </p>
+            <button
+              onClick={() => this.setState({ error: null })}
+              className="w-full bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center justify-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>إعادة المحاولة</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ==========================================
+// MAIN APP ROOT (FIREBASE INTEGRATED)
+// ==========================================
+function TaskFlowApp() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [firestoreBoards, setFirestoreBoards] = useState<FirestoreBoardRecord[]>([]);
+  const [boardsLoaded, setBoardsLoaded] = useState(false);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
-  // Navigation stack for task details: path of card IDs from root to current opened card
+  const [activeBoardCards, setActiveBoardCards] = useState<FirestoreCardRecord[]>([]);
+  const [boardCardCounts, setBoardCardCounts] = useState<Record<string, number>>({});
   const [activeCardPath, setActiveCardPath] = useState<string[]>([]);
 
-  // Persist to localStorage safely
+  const [hasLocalBoardsToImport, setHasLocalBoardsToImport] = useState(false);
+  const [isImportingLocal, setIsImportingLocal] = useState(false);
+  const [asyncError, setAsyncError] = useState<Error | null>(null);
+
+  if (asyncError) {
+    throw asyncError;
+  }
+
+  const runFirestoreOp = (promise: Promise<unknown>) => {
+    void promise.catch((err) => {
+      setAsyncError(err instanceof Error ? err : new Error(String(err)));
+    });
+  };
+
+  // 1. Auth Readiness Gate
   useEffect(() => {
-    try {
-      localStorage.setItem('trello-boards', JSON.stringify(boards));
-    } catch (err) {
-      console.warn('LocalStorage save notice:', err);
+    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+      if (firebaseUser) {
+        runFirestoreOp(upsertPrivateUserProfile(firebaseUser));
+        const migrated = localStorage.getItem(`taskflow-migrated-${firebaseUser.uid}`);
+        const localSaved = readSavedLocalBoards();
+        setHasLocalBoardsToImport(!migrated && localSaved.length > 0);
+      } else {
+        setFirestoreBoards([]);
+        setBoardsLoaded(false);
+        setActiveBoardId(null);
+        setActiveBoardCards([]);
+        setActiveCardPath([]);
+        setBoardCardCounts({});
+        setHasLocalBoardsToImport(false);
+      }
+    });
+    return unsub;
+  }, []);
+
+  // 2. Subscribe to User's Boards when authenticated
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const unsub = subscribeUserBoards(
+      user.uid,
+      (records) => {
+        setFirestoreBoards(records);
+        setBoardsLoaded(true);
+      },
+      (err) => setAsyncError(err)
+    );
+    return unsub;
+  }, [authReady, user]);
+
+  // 3. Fetch board card counts via getCountFromServer for HomeScreen
+  useEffect(() => {
+    if (!authReady || !user || firestoreBoards.length === 0) return;
+    let cancelled = false;
+    Promise.all(
+      firestoreBoards.map(async (b) => {
+        const count = await getBoardCardsCount(user.uid, b.id);
+        return [b.id, count] as const;
+      })
+    )
+      .then((entries) => {
+        if (!cancelled) {
+          setBoardCardCounts(Object.fromEntries(entries));
+        }
+      })
+      .catch(() => {
+        // handled by ErrorBoundary if critical
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, firestoreBoards]);
+
+  // 4. Subscribe to Active Board's Cards when a board is opened
+  useEffect(() => {
+    setActiveBoardCards([]);
+    if (!authReady || !user || !activeBoardId) {
+      return;
     }
-  }, [boards]);
+    const unsub = subscribeBoardCards(
+      user.uid,
+      activeBoardId,
+      (cards) => {
+        setActiveBoardCards(cards);
+        setBoardCardCounts((prev) => ({ ...prev, [activeBoardId]: cards.length }));
+      },
+      (err) => setAsyncError(err)
+    );
+    return unsub;
+  }, [authReady, user, activeBoardId]);
+
+  // Combine Firestore board records with active board's live cards
+  const boards: Board[] = useMemo(() => {
+    return firestoreBoards.map((fb) => {
+      const isSelected = fb.id === activeBoardId;
+      const cols: Column[] = fb.columns.map((c) => ({
+        id: c.id,
+        title: c.title,
+        cards: isSelected
+          ? activeBoardCards
+              .filter((r) => r.columnId === c.id)
+              .sort((a, b) => a.order - b.order)
+              .map((r) => r.card)
+          : [],
+      }));
+      return {
+        id: fb.id,
+        title: fb.title,
+        columns: isSelected ? sortColumnsEmptyLast(cols) : cols,
+        createdAt: fb.createdAt,
+      };
+    });
+  }, [firestoreBoards, activeBoardId, activeBoardCards]);
 
   const activeBoard = boards.find((b) => b.id === activeBoardId);
 
-  // Reset invalid card path safely in useEffect (never during render)
+  // Reset invalid card path safely in useEffect
   useEffect(() => {
     if (activeBoard && activeCardPath.length > 0) {
       const currentCardId = activeCardPath[activeCardPath.length - 1];
       const loc = findCardInBoard(activeBoard, currentCardId);
-      if (!loc) {
+      if (!loc && activeBoardCards.length > 0) {
         setActiveCardPath([]);
       }
     }
-  }, [activeBoard, activeCardPath]);
+  }, [activeBoard, activeCardPath, activeBoardCards.length]);
 
-  const handleCreateBoard = (title: string) => {
-    const newBoard: Board = {
-      id: uuidv4(),
-      title,
-      columns: [
-        { id: uuidv4(), title: 'قائمة المهام', cards: [] },
-        { id: uuidv4(), title: 'قيد التنفيذ', cards: [] },
-        { id: uuidv4(), title: 'مكتمل', cards: [] },
-      ],
-      createdAt: new Date().toISOString(),
-    };
-    setBoards([...boards, newBoard]);
-    setActiveBoardId(newBoard.id);
+  const handleGoogleLogin = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google');
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
-  const handleDeleteBoard = (boardId: string) => {
-    setBoards(boards.filter((b) => b.id !== boardId));
+  const handleSignOut = async () => {
+    await signOutUser();
+  };
+
+  const handleImportLocalBoards = async () => {
+    if (!user) return;
+    const localBoards = readSavedLocalBoards();
+    if (localBoards.length === 0) {
+      setHasLocalBoardsToImport(false);
+      return;
+    }
+    setIsImportingLocal(true);
+    try {
+      await importLocalBoardsToFirestore(user.uid, localBoards);
+      localStorage.setItem(`taskflow-migrated-${user.uid}`, '1');
+      setHasLocalBoardsToImport(false);
+    } finally {
+      setIsImportingLocal(false);
+    }
+  };
+
+  const handleDismissLocalImport = () => {
+    if (!user) return;
+    localStorage.setItem(`taskflow-migrated-${user.uid}`, 'dismissed');
+    setHasLocalBoardsToImport(false);
+  };
+
+  const handleCreateBoard = async (title: string) => {
+    if (!user) return;
+    const newId = uuidv4();
+    const defaultCols = [
+      { id: uuidv4(), title: 'قائمة المهام' },
+      { id: uuidv4(), title: 'قيد التنفيذ' },
+      { id: uuidv4(), title: 'مكتمل' },
+    ];
+    await createBoardInFirestore(user.uid, newId, title, defaultCols);
+    setActiveBoardId(newId);
+  };
+
+  const handleCreateStarterBoard = async () => {
+    if (!user) return;
+    const starter = createStarterBoardTemplate();
+    await importLocalBoardsToFirestore(user.uid, [starter]);
+    setActiveBoardId(starter.id);
+  };
+
+  const handleDeleteBoard = async (boardId: string) => {
+    if (!user) return;
     if (activeBoardId === boardId) {
       setActiveBoardId(null);
       setActiveCardPath([]);
     }
-  };
-
-  const handleUpdateBoard = (updatedBoard: Board) => {
-    setBoards(boards.map((b) => (b.id === updatedBoard.id ? updatedBoard : b)));
+    await deleteBoardFromFirestore(user.uid, boardId);
   };
 
   const renderContent = () => {
+    if (!authReady || (user && !boardsLoaded)) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4 text-white">
+          <div className="bg-[#262626] border border-[#3E3E3E] rounded-2xl px-6 py-5 flex items-center gap-3">
+            <Loader2 className="w-5 h-5 animate-spin text-blue-400" />
+            <span className="text-sm font-medium">جاري الاتصال بقاعدة البيانات...</span>
+          </div>
+        </div>
+      );
+    }
+
+    if (!user) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4 text-white">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: SMOOTH_EASE }}
+            className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-7 w-[420px] max-w-[94vw] text-center space-y-5"
+          >
+            <div className="bg-blue-600 w-14 h-14 rounded-2xl flex items-center justify-center mx-auto text-white">
+              <BoardIcon className="w-7 h-7" />
+            </div>
+
+            <div className="space-y-1.5">
+              <h1 className="text-2xl font-bold text-white">TaskFlow</h1>
+              <p className="text-sm text-gray-300 leading-relaxed">
+                سجّل الدخول بحساب Google لحفظ لوحاتك ومهامك في قاعدة بيانات Firebase ومزامنتها بأمان.
+              </p>
+            </div>
+
+            {authError && (
+              <div className="bg-rose-500/15 border border-rose-500/40 text-rose-300 rounded-xl p-3 text-xs leading-relaxed">
+                {authError}
+              </div>
+            )}
+
+            <button
+              onClick={handleGoogleLogin}
+              disabled={authLoading}
+              className="w-full bg-blue-600 hover:bg-blue-500 text-white py-3 px-4 rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2.5 disabled:opacity-50"
+            >
+              {authLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <LogIn className="w-4 h-4" />
+              )}
+              <span>تسجيل الدخول باستخدام Google</span>
+            </button>
+          </motion.div>
+        </div>
+      );
+    }
+
     // If a card is open in the dedicated page:
     if (activeBoard && activeCardPath.length > 0) {
       const currentCardId = activeCardPath[activeCardPath.length - 1];
@@ -3579,6 +4048,8 @@ export default function App() {
 
       if (loc) {
         const allColumnsList = activeBoard.columns.map((c) => ({ id: c.id, title: c.title }));
+        const rootCard = loc.path[0];
+        const isRootCard = loc.card.id === rootCard.id;
 
         return (
           <TaskDetailsPage
@@ -3587,33 +4058,44 @@ export default function App() {
             columnTitle={loc.columnTitle}
             path={loc.path}
             onUpdateCard={(updates) => {
-              const updatedColumns = activeBoard.columns.map((col) => ({
-                ...col,
-                cards: updateCardInCards(col.cards, loc.card.id, updates),
-              }));
-              handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+              if (isRootCard) {
+                runFirestoreOp(updateCardInFirestore(activeBoard.id, rootCard.id, updates));
+              } else {
+                const updatedRoot = updateCardInCards([rootCard], loc.card.id, updates)[0];
+                runFirestoreOp(
+                  updateCardInFirestore(activeBoard.id, rootCard.id, {
+                    subCards: updatedRoot.subCards || [],
+                  })
+                );
+              }
             }}
             onAddSubCard={(parentId, title) => {
               const newSub: Card = {
                 id: uuidv4(),
                 title,
                 subCards: [],
+                checklist: [],
+                completed: false,
                 createdAt: new Date().toISOString(),
               };
-              const updatedColumns = activeBoard.columns.map((col) => ({
-                ...col,
-                cards: addSubCardToCards(col.cards, parentId, newSub),
-              }));
-              handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+              const updatedRoot = addSubCardToCards([rootCard], parentId, newSub)[0];
+              runFirestoreOp(
+                updateCardInFirestore(activeBoard.id, rootCard.id, {
+                  subCards: updatedRoot.subCards || [],
+                })
+              );
             }}
             onDeleteCard={() => {
-              const updatedColumns = sortColumnsEmptyLast(
-                activeBoard.columns.map((col) => ({
-                  ...col,
-                  cards: deleteCardFromCards(col.cards, loc.card.id),
-                }))
-              );
-              handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+              if (isRootCard) {
+                runFirestoreOp(deleteCardFromFirestore(activeBoard.id, rootCard.id));
+              } else {
+                const updatedRoot = deleteCardFromCards([rootCard], loc.card.id)[0];
+                runFirestoreOp(
+                  updateCardInFirestore(activeBoard.id, rootCard.id, {
+                    subCards: updatedRoot.subCards || [],
+                  })
+                );
+              }
               setActiveCardPath((prev) => prev.slice(0, -1));
             }}
             onOpenCard={(cardId) => {
@@ -3630,24 +4112,13 @@ export default function App() {
             allColumns={allColumnsList}
             onMoveToColumn={(targetColumnId) => {
               if (targetColumnId === loc.columnId) return;
-              const updatedColumns = sortColumnsEmptyLast(
-                activeBoard.columns.map((col) => {
-                  if (col.id === loc.columnId) {
-                    return {
-                      ...col,
-                      cards: deleteCardFromCards(col.cards, loc.card.id),
-                    };
-                  }
-                  if (col.id === targetColumnId) {
-                    return {
-                      ...col,
-                      cards: [...col.cards, loc.card],
-                    };
-                  }
-                  return col;
-                })
+              const targetCol = activeBoard.columns.find((c) => c.id === targetColumnId);
+              const nextOrder = targetCol ? targetCol.cards.length : 0;
+              runFirestoreOp(
+                updateCardsOrderInFirestore(activeBoard.id, [
+                  { cardId: rootCard.id, columnId: targetColumnId, order: nextOrder },
+                ])
               );
-              handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
             }}
           />
         );
@@ -3660,8 +4131,38 @@ export default function App() {
         <BoardView
           board={activeBoard}
           boards={boards}
-          onUpdateBoard={handleUpdateBoard}
-          onUpdateBoards={setBoards}
+          user={user}
+          onSignOut={() => void handleSignOut()}
+          onRenameBoard={(boardId, title) => {
+            runFirestoreOp(updateBoardMetaInFirestore(boardId, { title }));
+          }}
+          onUpdateColumns={(boardId, columns) => {
+            runFirestoreOp(updateBoardMetaInFirestore(boardId, { columns }));
+          }}
+          onCreateCard={(boardId, columnId, order, card) => {
+            runFirestoreOp(createCardInFirestore(user.uid, boardId, columnId, order, card));
+          }}
+          onUpdateCard={(boardId, cardId, updates) => {
+            runFirestoreOp(updateCardInFirestore(boardId, cardId, updates));
+          }}
+          onDeleteCard={(boardId, cardId) => {
+            runFirestoreOp(deleteCardFromFirestore(boardId, cardId));
+          }}
+          onReorderCards={(boardId, items) => {
+            runFirestoreOp(updateCardsOrderInFirestore(boardId, items));
+          }}
+          onMoveCardAcrossBoards={(sourceBoardId, targetBoardId, targetColumnId, card) => {
+            runFirestoreOp(
+              moveCardAcrossBoardsInFirestore(
+                user.uid,
+                sourceBoardId,
+                targetBoardId,
+                targetColumnId,
+                999,
+                card
+              )
+            );
+          }}
           onSelectBoard={(id) => {
             setActiveBoardId(id);
             setActiveCardPath([]);
@@ -3681,12 +4182,20 @@ export default function App() {
     return (
       <HomeScreen
         boards={boards}
+        boardCardCounts={boardCardCounts}
+        user={user}
+        hasLocalBoardsToImport={hasLocalBoardsToImport}
+        isImportingLocal={isImportingLocal}
+        onImportLocalBoards={() => runFirestoreOp(handleImportLocalBoards())}
+        onDismissLocalImport={handleDismissLocalImport}
+        onCreateStarterBoard={() => runFirestoreOp(handleCreateStarterBoard())}
+        onSignOut={() => void handleSignOut()}
         onSelectBoard={(id) => {
           setActiveBoardId(id);
           setActiveCardPath([]);
         }}
-        onCreateBoard={handleCreateBoard}
-        onDeleteBoard={handleDeleteBoard}
+        onCreateBoard={(title) => runFirestoreOp(handleCreateBoard(title))}
+        onDeleteBoard={(id) => runFirestoreOp(handleDeleteBoard(id))}
       />
     );
   };
@@ -3696,7 +4205,11 @@ export default function App() {
       ? findCardInBoard(activeBoard, activeCardPath[activeCardPath.length - 1])
       : null;
 
-  const viewKey = activeTaskLoc
+  const viewKey = !authReady || (user && !boardsLoaded)
+    ? 'loading'
+    : !user
+    ? 'auth'
+    : activeTaskLoc
     ? `task-${activeTaskLoc.card.id}`
     : activeBoard
     ? `board-${activeBoard.id}`
@@ -3704,18 +4217,28 @@ export default function App() {
 
   return (
     <>
-      <div className="fixed inset-0 -z-10 pointer-events-none uiverse-dot-pattern-bg" />
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={viewKey}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.2, ease: SMOOTH_EASE }}
-        >
-          {renderContent()}
-        </motion.div>
-      </AnimatePresence>
+      <div className="fixed inset-0 z-0 pointer-events-none uiverse-dot-pattern-bg" />
+      <div className="relative z-10 min-h-screen">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={viewKey}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+          >
+            {renderContent()}
+          </motion.div>
+        </AnimatePresence>
+      </div>
     </>
+  );
+}
+
+export default function App() {
+  return (
+    <FirebaseErrorBoundary>
+      <TaskFlowApp />
+    </FirebaseErrorBoundary>
   );
 }
