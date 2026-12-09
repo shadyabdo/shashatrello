@@ -852,15 +852,15 @@ function HomeScreen({
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-[#222222]">
       {/* Header */}
-      <header className="bg-white shadow-sm border-b border-gray-200">
+      <header className="bg-[#2d2d2d] shadow-sm border-b border-[#3a3a3a]">
         <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="bg-blue-600 p-2 rounded-lg">
               <BoardIcon className="w-6 h-6 text-white" />
             </div>
-            <h1 className="text-2xl font-bold text-gray-800">TaskFlow</h1>
+            <h1 className="text-2xl font-bold text-white">TaskFlow</h1>
           </div>
           <button
             onClick={() => setIsCreating(true)}
@@ -875,13 +875,13 @@ function HomeScreen({
       {/* Content */}
       <main className="max-w-7xl mx-auto px-4 py-8">
         <div className="mb-6">
-          <h2 className="text-xl font-semibold text-gray-700 mb-1">لوحات العمل</h2>
-          <p className="text-gray-500 text-sm">إدارة مشاريعك ومهامك بسهولة</p>
+          <h2 className="text-xl font-semibold text-white mb-1">لوحات العمل</h2>
+          <p className="text-gray-400 text-sm">إدارة مشاريعك ومهامك بسهولة</p>
         </div>
 
         {/* Create Board Form */}
         {isCreating && (
-          <div className="mb-6 bg-white rounded-xl p-4 shadow-sm border border-gray-200">
+          <div className="mb-6 bg-[#2d2d2d] rounded-xl p-4 shadow-sm border border-[#3a3a3a]">
             <div className="flex items-center gap-3">
               <input
                 ref={inputRef}
@@ -895,7 +895,7 @@ function HomeScreen({
                   }
                 }}
                 placeholder="أدخل اسم اللوحة..."
-                className="flex-1 p-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                className="flex-1 p-3 border border-[#3a3a3a] rounded-lg text-sm bg-[#1a1a1a] text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
               />
               <button
                 onClick={handleCreate}
@@ -908,9 +908,9 @@ function HomeScreen({
                   setIsCreating(false);
                   setNewBoardTitle('');
                 }}
-                className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                className="p-2 hover:bg-[#3a3a3a] rounded-lg transition-colors"
               >
-                <X className="w-5 h-5 text-gray-500" />
+                <X className="w-5 h-5 text-gray-400" />
               </button>
             </div>
           </div>
@@ -930,9 +930,9 @@ function HomeScreen({
 
         {boards.length === 0 && !isCreating && (
           <div className="text-center py-16">
-            <BoardIcon className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <h3 className="text-xl font-medium text-gray-500 mb-2">لا توجد لوحات بعد</h3>
-            <p className="text-gray-400 mb-4">أنشئ لوحة جديدة لبدء إدارة مهامك</p>
+            <BoardIcon className="w-16 h-16 text-gray-600 mx-auto mb-4" />
+            <h3 className="text-xl font-medium text-gray-300 mb-2">لا توجد لوحات بعد</h3>
+            <p className="text-gray-500 mb-4">أنشئ لوحة جديدة لبدء إدارة مهامك</p>
             <button
               onClick={() => setIsCreating(true)}
               className="bg-blue-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-blue-700 transition-colors inline-flex items-center gap-2"
