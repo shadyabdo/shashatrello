@@ -30,6 +30,10 @@ import {
   ImagePlus,
   Loader2,
   KeyRound,
+  FileText,
+  CheckSquare,
+  Flag,
+  ArrowLeft,
 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -133,8 +137,17 @@ interface Card {
   title: string;
   description?: string;
   imageUrl?: string;
+  dueDate?: string;
+  priority?: 'low' | 'medium' | 'high';
+  checklist?: { id: string; text: string; done: boolean }[];
   createdAt: string;
 }
+
+const PRIORITY_META: Record<'low' | 'medium' | 'high', { label: string; className: string }> = {
+  low: { label: 'منخفضة', className: 'bg-green-100 text-green-700 border-green-300' },
+  medium: { label: 'متوسطة', className: 'bg-yellow-100 text-yellow-700 border-yellow-300' },
+  high: { label: 'عالية', className: 'bg-red-100 text-red-700 border-red-300' },
+};
 
 interface Column {
   id: string;
@@ -282,12 +295,388 @@ function MoveCardModal({
   );
 }
 
+// Task Details Modal - full page for a task
+function TaskDetailsModal({
+  card,
+  columnTitle,
+  onUpdateCard,
+  onDelete,
+  onClose,
+}: {
+  card: Card;
+  columnTitle: string;
+  onUpdateCard: (updates: Partial<Card>) => void;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const [editTitle, setEditTitle] = useState(card.title);
+  const [editDesc, setEditDesc] = useState(card.description || '');
+  const [descEditing, setDescEditing] = useState(false);
+  const [newCheckItem, setNewCheckItem] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    setEditTitle(card.title);
+    setEditDesc(card.description || '');
+  }, [card.id]);
+
+  const saveTitle = () => {
+    if (editTitle.trim() && editTitle.trim() !== card.title) {
+      onUpdateCard({ title: editTitle.trim() });
+    } else {
+      setEditTitle(card.title);
+    }
+  };
+
+  const saveDesc = () => {
+    onUpdateCard({ description: editDesc.trim() || undefined });
+    setDescEditing(false);
+  };
+
+  const handleImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return;
+    const apiKey = getImgbbApiKey();
+    if (!apiKey) return;
+    try {
+      const url = await uploadImageToImgbb(file, apiKey);
+      onUpdateCard({ imageUrl: url });
+    } catch {
+      // ignore, error handled silently here
+    }
+  };
+
+  const checklist = card.checklist || [];
+  const doneCount = checklist.filter((i) => i.done).length;
+  const progress = checklist.length ? Math.round((doneCount / checklist.length) * 100) : 0;
+
+  const addCheckItem = () => {
+    if (!newCheckItem.trim()) return;
+    onUpdateCard({
+      checklist: [...checklist, { id: uuidv4(), text: newCheckItem.trim(), done: false }],
+    });
+    setNewCheckItem('');
+  };
+
+  const toggleCheckItem = (id: string) => {
+    onUpdateCard({
+      checklist: checklist.map((i) => (i.id === id ? { ...i, done: !i.done } : i)),
+    });
+  };
+
+  const removeCheckItem = (id: string) => {
+    onUpdateCard({ checklist: checklist.filter((i) => i.id !== id) });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 sm:p-8" onClick={onClose}>
+      <div
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-6 py-4">
+          <div className="min-w-0">
+            <p className="text-xs text-gray-500 mb-1">القائمة: {columnTitle}</p>
+            <textarea
+              ref={titleRef}
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              onBlur={saveTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  saveTitle();
+                  titleRef.current?.blur();
+                }
+                if (e.key === 'Escape') {
+                  setEditTitle(card.title);
+                  titleRef.current?.blur();
+                }
+              }}
+              rows={1}
+              className="w-full text-xl font-bold text-gray-900 resize-none focus:outline-none focus:bg-blue-50 rounded px-1 -mx-1 py-0.5 transition-colors"
+            />
+          </div>
+          <div className="flex items-center gap-1 flex-shrink-0">
+            <button
+              onClick={onDelete}
+              className="p-2 hover:bg-red-50 rounded-lg transition-colors"
+              title="حذف المهمة"
+            >
+              <Trash2 className="w-5 h-5 text-red-500" />
+            </button>
+            <button
+              onClick={onClose}
+              className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+              title="إغلاق"
+            >
+              <X className="w-5 h-5 text-gray-500" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_220px] gap-6 p-6">
+          {/* Main column */}
+          <div className="space-y-6 min-w-0">
+            {/* Image */}
+            {card.imageUrl ? (
+              <div className="relative rounded-xl overflow-hidden bg-gray-100 group/img">
+                <img src={card.imageUrl} alt={card.title} className="w-full max-h-72 object-cover" />
+                <button
+                  onClick={() => onUpdateCard({ imageUrl: undefined })}
+                  className="absolute top-2 left-2 p-1.5 bg-black/50 hover:bg-red-600 rounded-full transition-colors opacity-0 group-hover/img:opacity-100"
+                  title="إزالة الصورة"
+                >
+                  <X className="w-4 h-4 text-white" />
+                </button>
+              </div>
+            ) : (
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleImageSelected}
+                />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={!getImgbbApiKey()}
+                  className="flex items-center gap-2 text-sm text-gray-600 bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  title={getImgbbApiKey() ? 'رفع صورة عبر ImgBB' : 'أدخل مفتاح ImgBB API أولاً'}
+                >
+                  <ImagePlus className="w-4 h-4 text-green-600" />
+                  إضافة صورة (ImgBB)
+                </button>
+              </div>
+            )}
+
+            {/* Description */}
+            <section>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-gray-700 mb-2">
+                <FileText className="w-4 h-4 text-blue-600" />
+                الوصف
+              </h3>
+              {descEditing ? (
+                <div className="space-y-2">
+                  <textarea
+                    value={editDesc}
+                    onChange={(e) => setEditDesc(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setEditDesc(card.description || '');
+                        setDescEditing(false);
+                      }
+                    }}
+                    placeholder="أضف وصفاً تفصيلياً للمهمة..."
+                    rows={4}
+                    autoFocus
+                    className="w-full p-3 border border-blue-400 rounded-lg text-sm bg-white resize-y focus:outline-none focus:ring-1 focus:ring-blue-500 leading-relaxed"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={saveDesc}
+                      className="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+                    >
+                      حفظ
+                    </button>
+                    <button
+                      onClick={() => {
+                        setEditDesc(card.description || '');
+                        setDescEditing(false);
+                      }}
+                      className="text-sm text-gray-600 hover:text-gray-800 px-2 py-1.5"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onClick={() => setDescEditing(true)}
+                  className={`min-h-[60px] p-3 rounded-lg text-sm cursor-pointer transition-colors ${
+                    card.description
+                      ? 'bg-gray-50 hover:bg-gray-100 text-gray-800 whitespace-pre-wrap leading-relaxed'
+                      : 'bg-gray-100 hover:bg-gray-200 text-gray-500'
+                  }`}
+                >
+                  {card.description || 'انقر لإضافة وصف للمهمة...'}
+                </div>
+              )}
+            </section>
+
+            {/* Checklist */}
+            <section>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-gray-700 mb-2">
+                <CheckSquare className="w-4 h-4 text-purple-600" />
+                قائمة التحقق
+                {checklist.length > 0 && (
+                  <span className="mr-auto text-xs font-normal text-gray-500">
+                    {doneCount}/{checklist.length} ({progress}%)
+                  </span>
+                )}
+              </h3>
+              {checklist.length > 0 && (
+                <div className="h-1.5 bg-gray-200 rounded-full mb-3 overflow-hidden">
+                  <div
+                    className="h-full bg-purple-500 rounded-full transition-all duration-300"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+              )}
+              <div className="space-y-1.5">
+                {checklist.map((item) => (
+                  <div key={item.id} className="group/item flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={item.done}
+                      onChange={() => toggleCheckItem(item.id)}
+                      className="w-4 h-4 accent-purple-600 cursor-pointer flex-shrink-0"
+                    />
+                    <span
+                      className={`flex-1 text-sm cursor-pointer ${
+                        item.done ? 'line-through text-gray-400' : 'text-gray-800'
+                      }`}
+                      onClick={() => toggleCheckItem(item.id)}
+                    >
+                      {item.text}
+                    </span>
+                    <button
+                      onClick={() => removeCheckItem(item.id)}
+                      className="opacity-0 group-hover/item:opacity-100 p-1 hover:bg-red-50 rounded transition-all"
+                      title="حذف العنصر"
+                    >
+                      <X className="w-3.5 h-3.5 text-gray-400 hover:text-red-500" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 mt-2">
+                <input
+                  value={newCheckItem}
+                  onChange={(e) => setNewCheckItem(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') addCheckItem();
+                  }}
+                  placeholder="أضف عنصراً جديداً..."
+                  className="flex-1 p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
+                />
+                <button
+                  onClick={addCheckItem}
+                  disabled={!newCheckItem.trim()}
+                  className="p-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-40"
+                  title="إضافة"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+            </section>
+          </div>
+
+          {/* Sidebar */}
+          <div className="space-y-5">
+            <section>
+              <h3 className="text-xs font-bold text-gray-500 uppercase mb-2">الأولوية</h3>
+              <div className="flex flex-wrap gap-1.5">
+                {(['low', 'medium', 'high'] as const).map((p) => (
+                  <button
+                    key={p}
+                    onClick={() =>
+                      onUpdateCard({ priority: card.priority === p ? undefined : p })
+                    }
+                    className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                      card.priority === p
+                        ? PRIORITY_META[p].className + ' ring-2 ring-offset-1 ring-current'
+                        : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Flag className="w-3 h-3" />
+                    {PRIORITY_META[p].label}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section>
+              <h3 className="text-xs font-bold text-gray-500 uppercase mb-2">تاريخ الاستحقاق</h3>
+              <input
+                type="date"
+                value={card.dueDate ? card.dueDate.slice(0, 10) : ''}
+                onChange={(e) =>
+                  onUpdateCard({ dueDate: e.target.value ? new Date(e.target.value).toISOString() : undefined })
+                }
+                dir="ltr"
+                className="w-full p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+              />
+              {card.dueDate && (
+                <button
+                  onClick={() => onUpdateCard({ dueDate: undefined })}
+                  className="mt-1.5 text-xs text-red-500 hover:text-red-700"
+                >
+                  إزالة التاريخ
+                </button>
+              )}
+            </section>
+
+            <section>
+              <h3 className="text-xs font-bold text-gray-500 uppercase mb-2">معلومات</h3>
+              <div className="space-y-1.5 text-xs text-gray-500">
+                <p className="flex items-center gap-1.5">
+                  <CalendarDays className="w-3.5 h-3.5" />
+                  أُنشئت في{' '}
+                  {new Date(card.createdAt).toLocaleDateString('ar', {
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                </p>
+                <p className="flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5" />
+                  موجودة في قائمة «{columnTitle}»
+                </p>
+              </div>
+            </section>
+
+            <button
+              onClick={onClose}
+              className="w-full flex items-center justify-center gap-2 p-2.5 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              العودة إلى اللوحة
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Sortable Card Component
 function SortableCard({
   card,
   onDelete,
   onMove,
   onUpdateCard,
+  onOpenDetails,
   columnId,
   boards,
   currentBoardId,
@@ -296,6 +685,7 @@ function SortableCard({
   onDelete: (cardId: string, columnId: string) => void;
   onMove: (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => void;
   onUpdateCard: (cardId: string, columnId: string, updates: Partial<Card>) => void;
+  onOpenDetails: (cardId: string, columnId: string) => void;
   columnId: string;
   boards: Board[];
   currentBoardId: string;
@@ -304,6 +694,22 @@ function SortableCard({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Distinguish a click (open details) from a drag (dnd-kit activation distance = 8px)
+  const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
+  const handleCardPointerDown = (e: React.PointerEvent) => {
+    pointerDownPos.current = { x: e.clientX, y: e.clientY };
+  };
+  const handleCardClick = (e: React.MouseEvent) => {
+    const start = pointerDownPos.current;
+    pointerDownPos.current = null;
+    if (start) {
+      const dx = Math.abs(e.clientX - start.x);
+      const dy = Math.abs(e.clientY - start.y);
+      if (dx > 6 || dy > 6) return; // was a drag, not a click
+    }
+    onOpenDetails(card.id, columnId);
+  };
   
   const {
     attributes,
@@ -359,7 +765,9 @@ function SortableCard({
       <div
         ref={setNodeRef}
         style={style}
-        className="board-card p-3 mb-2.5 group relative"
+        className="board-card p-3 mb-2.5 group relative cursor-pointer"
+        onClick={handleCardClick}
+        onPointerDownCapture={handleCardPointerDown}
         {...attributes}
         {...listeners}
       >
@@ -393,7 +801,42 @@ function SortableCard({
         />
         <div className="flex items-start gap-2">
           <GripVertical className="w-4 h-4 text-gray-400 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
-          <p className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">{card.title}</p>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-gray-800 leading-relaxed">{card.title}</p>
+            {(card.description || card.priority || card.dueDate) && (
+              <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                {card.priority && (
+                  <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}>
+                    <Flag className="w-2.5 h-2.5" />
+                    {PRIORITY_META[card.priority].label}
+                  </span>
+                )}
+                {card.dueDate && (() => {
+                  const overdue = new Date(card.dueDate) < new Date(new Date().toDateString());
+                  return (
+                    <span className={`inline-flex items-center gap-1 text-[10px] font-medium ${overdue ? 'text-red-600' : 'text-gray-500'}`}>
+                      <CalendarDays className="w-2.5 h-2.5" />
+                      {new Date(card.dueDate).toLocaleDateString('ar', { day: 'numeric', month: 'short' })}
+                    </span>
+                  );
+                })()}
+                {card.description && (
+                  <span title="يحتوي على وصف" className="text-gray-400">
+                    <FileText className="w-3 h-3" />
+                  </span>
+                )}
+                {card.checklist && card.checklist.length > 0 && (() => {
+                  const done = card.checklist.filter((i) => i.done).length;
+                  return (
+                    <span className={`inline-flex items-center gap-1 text-[10px] font-medium ${done === card.checklist.length ? 'text-green-600' : 'text-gray-500'}`}>
+                      <CheckSquare className="w-2.5 h-2.5" />
+                      {done}/{card.checklist.length}
+                    </span>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
           <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
             <button
               onClick={(e) => {
@@ -466,7 +909,31 @@ function SortableCard({
 function CardOverlay({ card }: { card: Card }) {
   return (
     <div className="board-card p-3 drag-overlay" style={{ width: '256px' }}>
+      {card.imageUrl && (
+        <img
+          src={card.imageUrl}
+          alt={card.title}
+          className="w-full max-h-40 object-cover rounded-lg mb-2"
+        />
+      )}
       <p className="text-sm text-gray-800">{card.title}</p>
+      {(card.description || card.priority || card.dueDate) && (
+        <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+          {card.priority && (
+            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}>
+              <Flag className="w-2.5 h-2.5" />
+              {PRIORITY_META[card.priority].label}
+            </span>
+          )}
+          {card.dueDate && (
+            <span className="inline-flex items-center gap-1 text-[10px] text-gray-500">
+              <CalendarDays className="w-2.5 h-2.5" />
+              {new Date(card.dueDate).toLocaleDateString('ar', { day: 'numeric', month: 'short' })}
+            </span>
+          )}
+          {card.description && <FileText className="w-3 h-3 text-gray-400" />}
+        </div>
+      )}
     </div>
   );
 }
@@ -478,6 +945,8 @@ function DroppableColumn({
   onDeleteCard,
   onMoveCard,
   onUpdateCard,
+  onUpdateColumn,
+  onOpenCardDetails,
   boards,
   currentBoardId,
 }: {
@@ -486,12 +955,35 @@ function DroppableColumn({
   onDeleteCard: (cardId: string, columnId: string) => void;
   onMoveCard: (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => void;
   onUpdateCard: (cardId: string, columnId: string, updates: Partial<Card>) => void;
+  onUpdateColumn: (columnId: string, updates: Partial<Column>) => void;
+  onOpenCardDetails: (cardId: string, columnId: string) => void;
   boards: Board[];
   currentBoardId: string;
 }) {
   const [isAdding, setIsAdding] = useState(false);
   const [newCardTitle, setNewCardTitle] = useState('');
+  const [isEditingColumnTitle, setIsEditingColumnTitle] = useState(false);
+  const [editColumnTitle, setEditColumnTitle] = useState(column.title);
   const inputRef = useRef<HTMLInputElement>(null);
+  const columnTitleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isEditingColumnTitle && columnTitleInputRef.current) {
+      columnTitleInputRef.current.focus();
+      columnTitleInputRef.current.select();
+    }
+  }, [isEditingColumnTitle]);
+
+  useEffect(() => {
+    setEditColumnTitle(column.title);
+  }, [column.title]);
+
+  const handleSaveColumnTitle = () => {
+    if (editColumnTitle.trim()) {
+      onUpdateColumn(column.id, { title: editColumnTitle.trim() });
+    }
+    setIsEditingColumnTitle(false);
+  };
 
   const { setNodeRef, isOver } = useDroppable({
     id: column.id,
@@ -514,8 +1006,31 @@ function DroppableColumn({
 
   return (
     <div className="column-container">
-      <div className="p-3 pb-2 flex items-center justify-between border-b border-white/10">
-        <h3 className="font-bold text-sm text-white">{column.title}</h3>
+      <div className="p-3 pb-2 flex items-center justify-between gap-2 border-b border-white/10">
+        {isEditingColumnTitle ? (
+          <input
+            ref={columnTitleInputRef}
+            value={editColumnTitle}
+            onChange={(e) => setEditColumnTitle(e.target.value)}
+            onBlur={handleSaveColumnTitle}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleSaveColumnTitle();
+              if (e.key === 'Escape') {
+                setEditColumnTitle(column.title);
+                setIsEditingColumnTitle(false);
+              }
+            }}
+            className="flex-1 bg-white/20 text-white px-2 py-0.5 rounded text-sm font-bold focus:outline-none focus:ring-2 focus:ring-white/50"
+          />
+        ) : (
+          <h3
+            onClick={() => setIsEditingColumnTitle(true)}
+            className="font-bold text-sm text-white cursor-pointer hover:bg-white/10 px-1 -mx-1 rounded transition-colors truncate"
+            title="انقر لتعديل اسم القائمة"
+          >
+            {column.title}
+          </h3>
+        )}
         <span className="text-xs text-white/70 bg-white/10 px-2 py-0.5 rounded-full font-medium">
           {column.cards.length}
         </span>
@@ -539,6 +1054,7 @@ function DroppableColumn({
               onDelete={onDeleteCard}
               onMove={onMoveCard}
               onUpdateCard={onUpdateCard}
+              onOpenDetails={onOpenCardDetails}
               boards={boards}
               currentBoardId={currentBoardId}
             />
@@ -620,6 +1136,7 @@ function BoardView({
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState(board.title);
   const [showImgbbSettings, setShowImgbbSettings] = useState(false);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const sensors = useSensors(
@@ -745,6 +1262,11 @@ function BoardView({
     return null;
   };
 
+  const selectedCardInfo = selectedCardId ? findCard(selectedCardId) : null;
+  const selectedColumnTitle = selectedCardInfo
+    ? board.columns.find((c) => c.id === selectedCardInfo.columnId)?.title || ''
+    : '';
+
   const handleAddCard = (columnId: string, title: string) => {
     const newCard: Card = {
       id: uuidv4(),
@@ -776,6 +1298,13 @@ function BoardView({
             ),
           }
         : col
+    );
+    onUpdateBoard({ ...board, columns: newColumns });
+  };
+
+  const handleUpdateColumn = (columnId: string, updates: Partial<Column>) => {
+    const newColumns = board.columns.map((col) =>
+      col.id === columnId ? { ...col, ...updates } : col
     );
     onUpdateBoard({ ...board, columns: newColumns });
   };
@@ -926,6 +1455,8 @@ function BoardView({
                   onDeleteCard={handleDeleteCard}
                   onMoveCard={handleMoveCard}
                   onUpdateCard={handleUpdateCard}
+                  onUpdateColumn={handleUpdateColumn}
+                  onOpenCardDetails={(cardId) => setSelectedCardId(cardId)}
                   boards={boards}
                   currentBoardId={board.id}
                 />
@@ -988,6 +1519,21 @@ function BoardView({
 
       {showImgbbSettings && (
         <ImgbbSettingsModal onClose={() => setShowImgbbSettings(false)} />
+      )}
+
+      {selectedCardInfo && (
+        <TaskDetailsModal
+          card={selectedCardInfo.card}
+          columnTitle={selectedColumnTitle}
+          onUpdateCard={(updates) =>
+            handleUpdateCard(selectedCardInfo.card.id, selectedCardInfo.columnId, updates)
+          }
+          onDelete={() => {
+            handleDeleteCard(selectedCardInfo.card.id, selectedCardInfo.columnId);
+            setSelectedCardId(null);
+          }}
+          onClose={() => setSelectedCardId(null)}
+        />
       )}
     </div>
   );
