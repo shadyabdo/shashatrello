@@ -269,6 +269,9 @@ export interface DepartmentRecord {
   createdAt: string;
 }
 
+// صلاحية المستخدم داخل كل بورد على حدة: 'edit' (تعديل) أو 'view' (مشاهدة فقط)
+export type BoardAccessType = 'edit' | 'view';
+
 export interface ManagedUserRecord {
   uid: string;
   email: string;
@@ -276,6 +279,8 @@ export interface ManagedUserRecord {
   role: UserRole;
   departmentIds: string[];
   permissions: UserPermissions;
+  // خريطة البوردات المصرح للمستخدم بالدخول إليها (مفتاح = boardId، قيمة = نوع الوصول)
+  boardAccess?: Record<string, BoardAccessType>;
   active: boolean;
   createdAt: string;
 }
