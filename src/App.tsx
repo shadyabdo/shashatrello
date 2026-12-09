@@ -26,6 +26,7 @@ import {
   GripVertical,
   Home,
   Layers,
+  CalendarDays,
 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -224,13 +225,13 @@ function SortableCard({
       <div
         ref={setNodeRef}
         style={style}
-        className="board-card p-3 mb-2 group relative"
+        className="board-card p-3 mb-2.5 group relative"
         {...attributes}
         {...listeners}
       >
         <div className="flex items-start gap-2">
           <GripVertical className="w-4 h-4 text-gray-400 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
-          <p className="text-sm text-gray-800 flex-1 leading-relaxed">{card.title}</p>
+          <p className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">{card.title}</p>
           <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
             <button
               onClick={(e) => {
@@ -238,7 +239,7 @@ function SortableCard({
                 setShowMoveModal(true);
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              className="p-1 hover:bg-blue-100 rounded"
+              className="p-1 hover:bg-blue-100 rounded-md"
               title="نقل إلى لوحة أخرى"
             >
               <Layers className="w-3.5 h-3.5 text-blue-500" />
@@ -249,11 +250,18 @@ function SortableCard({
                 onDelete(card.id, columnId);
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              className="p-1 hover:bg-red-100 rounded"
+              className="p-1 hover:bg-red-100 rounded-md"
             >
               <Trash2 className="w-3.5 h-3.5 text-red-500" />
             </button>
           </div>
+        </div>
+        <div className="mt-2 flex items-center justify-between">
+          <span className="inline-flex items-center gap-1 text-[11px] text-gray-400">
+            <CalendarDays className="w-3 h-3" />
+            {new Date(card.createdAt).toLocaleDateString('ar', { day: 'numeric', month: 'short' })}
+          </span>
+          <span className="h-1.5 w-1.5 rounded-full bg-blue-500/70" />
         </div>
       </div>
       {showMoveModal && (
@@ -323,17 +331,17 @@ function DroppableColumn({
 
   return (
     <div className="column-container">
-      <div className="p-3 flex items-center justify-between">
-        <h3 className="font-semibold text-sm text-gray-700">{column.title}</h3>
-        <span className="text-xs text-gray-500 bg-gray-200 px-2 py-0.5 rounded-full">
+      <div className="p-3 pb-2 flex items-center justify-between border-b border-white/10">
+        <h3 className="font-bold text-sm text-white">{column.title}</h3>
+        <span className="text-xs text-white/70 bg-white/10 px-2 py-0.5 rounded-full font-medium">
           {column.cards.length}
         </span>
       </div>
       
       <div
         ref={setNodeRef}
-        className={`flex-1 overflow-y-auto px-3 pb-2 scrollbar-thin ${
-          isOver ? 'bg-blue-50 rounded-lg' : ''
+        className={`flex-1 overflow-y-auto px-3 pb-2 pt-2 scrollbar-thin ${
+          isOver ? 'bg-blue-500/15 rounded-lg' : ''
         }`}
       >
         <SortableContext
@@ -372,7 +380,7 @@ function DroppableColumn({
                 }
               }}
               placeholder="أدخل عنوان المهمة..."
-              className="w-full p-2 border border-gray-300 rounded-lg text-sm resize-none focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+              className="w-full p-2 border border-white/15 rounded-lg text-sm resize-none bg-[#2a2a2a] text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
               rows={2}
             />
             <div className="flex items-center gap-2">
