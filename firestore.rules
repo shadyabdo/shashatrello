@@ -33,7 +33,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerifiedEmail() && request.auth.token.email == 'qwertyuiop88vm@gmail.com';
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'yasreb2465@gmail.com' ||
+        request.auth.token.email == 'qwertyuiop88vm@gmail.com'
+      );
     }
 
     function isAdmin() {

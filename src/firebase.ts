@@ -135,7 +135,16 @@ try {
 }
 export const auth = authInstance;
 
-export const BOOTSTRAP_ADMIN_EMAIL = 'qwertyuiop88vm@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAIL = 'yasreb2465@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAILS = [
+  'yasreb2465@gmail.com',
+  'qwertyuiop88vm@gmail.com',
+] as const;
+
+export function isBootstrappedAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return (BOOTSTRAP_ADMIN_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
+}
 
 let secondaryCreatorApp: FirebaseApp | null = null;
 function getSecondaryAuth() {
@@ -688,7 +697,7 @@ export async function autoSetupAdminWithEmailPassword(
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code || '';
     if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') {
-      if (cleanEmail !== BOOTSTRAP_ADMIN_EMAIL) {
+      if (!isBootstrappedAdminEmail(cleanEmail)) {
         throw err;
       }
       const created = await createUserWithEmailAndPassword(auth, cleanEmail, password);
@@ -718,9 +727,9 @@ export interface WorkspaceSession {
 
 export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSession> {
   const email = (user.email || '').trim().toLowerCase();
-  const isBootstrapped = email === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
+  const isBootstrapped = isBootstrappedAdminEmail(email) && user.emailVerified;
 
-  if (email === BOOTSTRAP_ADMIN_EMAIL && !user.emailVerified) {
+  if (isBootstrappedAdminEmail(email) && !user.emailVerified) {
     // Check if an /admins doc already exists for this UID
     try {
       const existingAdmin = await getDoc(doc(db, 'admins', user.uid));
@@ -1380,13 +1389,23 @@ export async function adminUpdateManagedUser(
     await updateDoc(doc(db, 'managedUsers', cleanUid), payload);
     if (updates.role !== undefined) {
       if (updates.role === 'admin') {
-        await setDoc(doc(db, 'admins', cleanUid), {
-          uid: cleanUid,
-          email: (userEmail || 'admin@taskflow.local').slice(0, 254),
-          displayName: clampString(updates.displayName || 'مدير', 120) || 'مدير',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        const adminRef = doc(db, 'admins', cleanUid);
+        const existingAdminSnap = await getDoc(adminRef);
+        if (existingAdminSnap.exists()) {
+          await updateDoc(adminRef, {
+            email: (userEmail || existingAdminSnap.data()?.email || 'admin@taskflow.local').slice(0, 254),
+            displayName: clampString(updates.displayName || existingAdminSnap.data()?.displayName || 'مدير', 120) || 'مدير',
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(adminRef, {
+            uid: cleanUid,
+            email: (userEmail || 'admin@taskflow.local').slice(0, 254),
+            displayName: clampString(updates.displayName || 'مدير', 120) || 'مدير',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
       } else {
         try {
           await deleteDoc(doc(db, 'admins', cleanUid));

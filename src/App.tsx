@@ -836,8 +836,6 @@ function BoardSwitcherModal({
                         <Check className="w-3 h-3" />
                         الحالي
                       </span>
-                    ) : null}
-                      </span>
                     ) : (
                       <ArrowLeft className="w-4 h-4 text-gray-400 flex-shrink-0" />
                     )}
@@ -1198,6 +1196,7 @@ function TaskDetailsPage({
 }) {
   const [editTitle, setEditTitle] = useState(card.title);
   const [editPhone, setEditPhone] = useState(card.clientPhone || '');
+  const [phoneSaved, setPhoneSaved] = useState(false);
   const [copiedField, setCopiedField] = useState<'code' | 'phone' | null>(null);
   const [editDesc, setEditDesc] = useState(card.description || '');
   const [descEditing, setDescEditing] = useState(false);
@@ -1231,6 +1230,7 @@ function TaskDetailsPage({
     setEditTitle(card.title);
     setEditPhone(card.clientPhone || '');
     setEditDesc(card.description || '');
+    setPhoneSaved(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [card.id, card.clientPhone]);
 
@@ -1245,6 +1245,8 @@ function TaskDetailsPage({
     const clean = editPhone.trim();
     if (clean !== (card.clientPhone || '')) {
       onUpdateCard({ clientPhone: clean || undefined });
+      setPhoneSaved(true);
+      window.setTimeout(() => setPhoneSaved(false), 1800);
     }
   };
 
@@ -1325,11 +1327,16 @@ function TaskDetailsPage({
   };
 
   const handleSaveImageUrl = () => {
-    if (imageUrlInput.trim()) {
-      onUpdateCard({ imageUrl: imageUrlInput.trim() });
-      setImageUrlInput('');
-      setShowImageUrlBox(false);
+    const trimmed = imageUrlInput.trim();
+    if (!trimmed) return;
+    if (!/^https?:\/\/.+/i.test(trimmed)) {
+      setUploadError('يرجى إدخال رابط صورة صحيح يبدأ بـ https:// أو http://');
+      return;
     }
+    setUploadError(null);
+    onUpdateCard({ imageUrl: trimmed });
+    setImageUrlInput('');
+    setShowImageUrlBox(false);
   };
 
   const handleAddSubCard = (e?: React.FormEvent) => {
@@ -1669,9 +1676,17 @@ function TaskDetailsPage({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-medium text-gray-400 mb-1.5">
-                      رقم تليفون العميل
-                    </label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-[11px] font-medium text-gray-400">
+                        رقم تليفون العميل
+                      </label>
+                      {phoneSaved && (
+                        <span className="text-[11px] text-emerald-400 font-medium flex items-center gap-1">
+                          <Check className="w-3 h-3" />
+                          تم الحفظ
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2">
                       <div className="relative flex-1">
                         <Phone className="w-4 h-4 text-gray-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1694,6 +1709,15 @@ function TaskDetailsPage({
                           className="w-full pr-9 pl-3 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white font-mono placeholder-gray-500 focus:outline-none focus:border-amber-500"
                         />
                       </div>
+                      {canEdit && editPhone.trim() !== (card.clientPhone || '') && (
+                        <button
+                          type="button"
+                          onClick={handleSavePhone}
+                          className="px-3 py-2.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors flex-shrink-0"
+                        >
+                          حفظ
+                        </button>
+                      )}
                       {editPhone.trim() && (
                         <button
                           type="button"
@@ -2297,9 +2321,9 @@ function TaskDetailsPage({
         </div>
       </main>
 
-      {isAdmin && onUpdateCardVisibility && (
+      {isAdmin && onUpdateCardVisibility && showVisibilityModal && (
         <VisibilityControlModal
-          isOpen={showVisibilityModal}
+          isOpen={true}
           targetType="card"
           targetTitle={card.title}
           initialVisibility={{
@@ -2340,6 +2364,7 @@ function SortableCard({
   isAdmin,
   permissions,
   onOpenVisibility,
+  disableDrag = false,
 }: {
   card: Card;
   onDelete: (cardId: string, columnId: string) => void;
@@ -2354,12 +2379,14 @@ function SortableCard({
   isAdmin: boolean;
   permissions: UserPermissions;
   onOpenVisibility?: (card: Card, columnId: string) => void;
+  disableDrag?: boolean;
 }) {
   const [showMoveModal, setShowMoveModal] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [quickSubTitle, setQuickSubTitle] = useState('');
   const [showQuickAddSub, setShowQuickAddSub] = useState(false);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
+  const [copiedPhone, setCopiedPhone] = useState(false);
 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const cardFileInputRef = useRef<HTMLInputElement>(null);
@@ -2412,7 +2439,7 @@ function SortableCard({
     isDragging,
   } = useSortable({
     id: card.id,
-    disabled: !canMove,
+    disabled: !canMove || disableDrag,
     data: { type: 'card', card, columnId },
   });
 
@@ -2564,6 +2591,40 @@ function SortableCard({
                 >
                   {card.title}
                 </p>
+
+                {/* Client Code & Phone Badges */}
+                {(card.clientCode || card.clientPhone) && (
+                  <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                    {card.clientCode && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35">
+                        <Hash className="w-2.5 h-2.5" />
+                        {card.clientCode}
+                      </span>
+                    )}
+                    {card.clientPhone && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigator.clipboard?.writeText(card.clientPhone || '').catch(() => undefined);
+                          setCopiedPhone(true);
+                          window.setTimeout(() => setCopiedPhone(false), 1500);
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        title="نسخ رقم التليفون"
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition-colors"
+                      >
+                        <Phone className="w-2.5 h-2.5" />
+                        <span dir="ltr">{card.clientPhone}</span>
+                        {copiedPhone ? (
+                          <Check className="w-2.5 h-2.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-2.5 h-2.5 opacity-70" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Badges / Metadata Strip */}
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap">
@@ -2856,6 +2917,20 @@ function CardOverlay({ card }: { card: Card }) {
         />
       )}
       <p className="text-sm font-semibold text-white">{card.title}</p>
+      {(card.clientCode || card.clientPhone) && (
+        <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+          {card.clientCode && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35">
+              #{card.clientCode}
+            </span>
+          )}
+          {card.clientPhone && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/35" dir="ltr">
+              {card.clientPhone}
+            </span>
+          )}
+        </div>
+      )}
       {card.priority && (
         <span
           className={`mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}
@@ -2905,6 +2980,7 @@ function ColumnOverlay({ column }: { column: Column }) {
 // Sortable & Droppable Column Component (قابل للسحب والإفلات بدون ظل)
 function DroppableColumn({
   column,
+  isClients,
   onAddCard,
   onDeleteCard,
   onMoveCard,
@@ -2921,9 +2997,11 @@ function DroppableColumn({
   departments,
   onOpenColumnVisibility,
   onOpenCardVisibility,
+  disableCardDrag = false,
 }: {
   column: Column;
-  onAddCard: (columnId: string, title: string) => void;
+  isClients?: boolean;
+  onAddCard: (columnId: string, title: string, clientPhone?: string) => void;
   onDeleteCard: (cardId: string, columnId: string) => void;
   onMoveCard: (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => void;
   onUpdateCard: (cardId: string, columnId: string, updates: Partial<Card>) => void;
@@ -2939,12 +3017,15 @@ function DroppableColumn({
   departments: DepartmentRecord[];
   onOpenColumnVisibility?: (col: Column) => void;
   onOpenCardVisibility?: (card: Card, columnId: string) => void;
+  disableCardDrag?: boolean;
 }) {
   const [isAdding, setIsAdding] = useState(false);
   const [newCardTitle, setNewCardTitle] = useState('');
+  const [newClientPhone, setNewClientPhone] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editColumnTitle, setEditColumnTitle] = useState(column.title);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
   const columnTitleInputRef = useRef<HTMLInputElement>(null);
 
   const canCreate = isAdmin || permissions.canCreateCards;
@@ -3004,8 +3085,9 @@ function DroppableColumn({
 
   const handleAddCard = () => {
     if (newCardTitle.trim()) {
-      onAddCard(column.id, newCardTitle.trim());
+      onAddCard(column.id, newCardTitle.trim(), isClients ? newClientPhone.trim() : undefined);
       setNewCardTitle('');
+      setNewClientPhone('');
       setIsAdding(false);
     }
   };
@@ -3144,6 +3226,7 @@ function DroppableColumn({
                   isAdmin={isAdmin}
                   permissions={permissions}
                   onOpenVisibility={onOpenCardVisibility}
+                  disableDrag={disableCardDrag}
                 />
               ))}
             </AnimatePresence>
@@ -3158,7 +3241,7 @@ function DroppableColumn({
                 transition={{ duration: 0.2, ease: SMOOTH_EASE }}
                 className="text-center py-6 px-3 text-xs text-gray-500 border border-dashed border-[#383838] rounded-xl"
               >
-                لا توجد مهام في هذه القائمة
+                {isClients ? 'لا يوجد عملاء في هذه القائمة' : 'لا توجد مهام في هذه القائمة'}
               </motion.div>
             )}
           </AnimatePresence>
@@ -3185,28 +3268,64 @@ function DroppableColumn({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
-                          handleAddCard();
+                          if (isClients && phoneInputRef.current) {
+                            phoneInputRef.current.focus();
+                          } else {
+                            handleAddCard();
+                          }
                         }
                         if (e.key === 'Escape') {
                           setIsAdding(false);
                           setNewCardTitle('');
+                          setNewClientPhone('');
                         }
                       }}
-                      placeholder="أدخل عنوان المهمة..."
-                      rows={2}
+                      placeholder={isClients ? 'أدخل اسم العميل...' : 'أدخل عنوان المهمة...'}
+                      rows={isClients ? 1 : 2}
                       className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 leading-relaxed resize-none"
                     />
+                    {isClients && (
+                      <div className="relative">
+                        <Phone className="w-3.5 h-3.5 text-amber-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          ref={phoneInputRef}
+                          type="tel"
+                          value={newClientPhone}
+                          onChange={(e) => setNewClientPhone(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCard();
+                            }
+                            if (e.key === 'Escape') {
+                              setIsAdding(false);
+                              setNewCardTitle('');
+                              setNewClientPhone('');
+                            }
+                          }}
+                          placeholder="رقم تليفون العميل (مثال: 01012345678)"
+                          dir="ltr"
+                          className="w-full pr-8 pl-2.5 py-2 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs text-white font-mono placeholder-gray-500 focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <button
                         onClick={handleAddCard}
-                        className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors"
+                        disabled={!newCardTitle.trim()}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors text-white disabled:opacity-40 ${
+                          isClients
+                            ? 'bg-amber-600 hover:bg-amber-500'
+                            : 'bg-blue-600 hover:bg-blue-500'
+                        }`}
                       >
-                        إضافة المهمة
+                        {isClients ? 'إضافة العميل' : 'إضافة المهمة'}
                       </button>
                       <button
                         onClick={() => {
                           setIsAdding(false);
                           setNewCardTitle('');
+                          setNewClientPhone('');
                         }}
                         className="p-1.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
                       >
@@ -3225,8 +3344,17 @@ function DroppableColumn({
                   onClick={() => setIsAdding(true)}
                   className="w-full flex items-center gap-2 p-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-[#333333] rounded-xl transition-colors"
                 >
-                  <Plus className="w-4 h-4 text-blue-400" />
-                  <span>إضافة مهمة جديدة</span>
+                  {isClients ? (
+                    <>
+                      <UserPlus className="w-4 h-4 text-amber-400" />
+                      <span>إضافة عميل جديد</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-4 h-4 text-blue-400" />
+                      <span>إضافة مهمة جديدة</span>
+                    </>
+                  )}
                 </motion.button>
               )}
             </AnimatePresence>
@@ -3307,6 +3435,7 @@ function BoardView({
   const [newColumnTitle, setNewColumnTitle] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState(board.title);
+  const [clientSearch, setClientSearch] = useState('');
   const [showImgbbSettings, setShowImgbbSettings] = useState(false);
   const [showBoardSwitcher, setShowBoardSwitcher] = useState(false);
   const [visibilityTarget, setVisibilityTarget] = useState<
@@ -3317,7 +3446,23 @@ function BoardView({
   >(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  const visibleColumns = dragColumns ?? board.columns;
+  const isClients = isClientsBoard(board);
+  const isFixed = Boolean(board.isFixed || isClients);
+
+  const baseColumns = dragColumns ?? board.columns;
+  const visibleColumns = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    if (!q) return baseColumns;
+    return baseColumns.map((col) => ({
+      ...col,
+      cards: col.cards.filter(
+        (c) =>
+          c.title.toLowerCase().includes(q) ||
+          (c.clientPhone || '').toLowerCase().includes(q) ||
+          (c.clientCode || '').toLowerCase().includes(q)
+      ),
+    }));
+  }, [baseColumns, clientSearch]);
 
   useEffect(() => {
     setEditTitle(board.title);
@@ -3325,6 +3470,7 @@ function BoardView({
 
   useEffect(() => {
     setDragColumns(null);
+    setClientSearch('');
   }, [board.id]);
 
   const sensors = useSensors(
@@ -3525,12 +3671,19 @@ function BoardView({
     commitCardPositions(sortColumnsEmptyLast(finalColumns));
   };
 
-  const handleAddCard = (columnId: string, title: string) => {
+  const handleAddCard = (columnId: string, title: string, clientPhone?: string) => {
     const col = board.columns.find((c) => c.id === columnId);
     const nextOrder = col ? col.cards.length : 0;
+    const allExistingCards = board.columns.flatMap((c) => c.cards);
     const newCard: Card = {
       id: uuidv4(),
       title,
+      ...(isClients
+        ? {
+            clientCode: generateNextClientCode(allExistingCards),
+            ...(clientPhone?.trim() ? { clientPhone: clientPhone.trim() } : {}),
+          }
+        : {}),
       subCards: [],
       checklist: [],
       completed: false,
@@ -3690,7 +3843,7 @@ function BoardView({
             <Home className="w-4 h-4" />
           </button>
 
-          {isEditingTitle && isAdmin ? (
+          {isEditingTitle && isAdmin && !isFixed ? (
             <input
               ref={titleInputRef}
               value={editTitle}
@@ -3706,17 +3859,47 @@ function BoardView({
               className="bg-[#1C1C1C] text-white px-3 py-1 rounded-xl text-lg font-bold border border-blue-500 focus:outline-none"
             />
           ) : (
-            <h1
-              className={`text-white text-lg font-bold px-2 py-1 rounded-lg transition-colors truncate ${
-                isAdmin ? 'cursor-pointer hover:text-blue-300' : ''
-              }`}
-              onClick={() => {
-                if (isAdmin) setIsEditingTitle(true);
-              }}
-              title={isAdmin ? 'انقر لتعديل اسم اللوحة' : board.title}
-            >
-              {board.title}
-            </h1>
+            <div className="flex items-center gap-2 min-w-0">
+              <h1
+                className={`text-white text-lg font-bold px-2 py-1 rounded-lg transition-colors truncate ${
+                  isAdmin && !isFixed ? 'cursor-pointer hover:text-blue-300' : ''
+                }`}
+                onClick={() => {
+                  if (isAdmin && !isFixed) setIsEditingTitle(true);
+                }}
+                title={isAdmin && !isFixed ? 'انقر لتعديل اسم اللوحة' : board.title}
+              >
+                {board.title}
+              </h1>
+              {isClients && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/35 flex-shrink-0">
+                  <Pin className="w-3 h-3" />
+                  بورد ثابت
+                </span>
+              )}
+            </div>
+          )}
+
+          {isClients && (
+            <div className="relative hidden sm:block w-56 md:w-64">
+              <Search className="w-3.5 h-3.5 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={clientSearch}
+                onChange={(e) => setClientSearch(e.target.value)}
+                placeholder="بحث بالاسم، التليفون، أو الكود..."
+                className="w-full pr-8 pl-7 py-1.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500"
+              />
+              {clientSearch && (
+                <button
+                  type="button"
+                  onClick={() => setClientSearch('')}
+                  className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           )}
         </div>
 
@@ -3775,6 +3958,30 @@ function BoardView({
         </div>
       </div>
 
+      {isClients && (
+        <div className="sm:hidden bg-[#242424] border-b border-[#333333] px-4 py-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={clientSearch}
+              onChange={(e) => setClientSearch(e.target.value)}
+              placeholder="بحث بالاسم، التليفون، أو الكود..."
+              className="w-full pr-8 pl-7 py-1.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500"
+            />
+            {clientSearch && (
+              <button
+                type="button"
+                onClick={() => setClientSearch('')}
+                className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Board Columns Area */}
       <div className="flex-1 overflow-x-auto p-4 sm:p-6">
         <DndContext
@@ -3799,6 +4006,7 @@ function BoardView({
                   <DroppableColumn
                     key={column.id}
                     column={column}
+                    isClients={isClients}
                     onAddCard={handleAddCard}
                     onDeleteCard={handleDeleteCard}
                     onMoveCard={handleMoveCard}
@@ -3814,6 +4022,7 @@ function BoardView({
                     permissions={permissions}
                     departments={departments}
                     onOpenColumnVisibility={(col) => setVisibilityTarget({ type: 'column', column: col })}
+                    disableCardDrag={Boolean(clientSearch.trim())}
                     onOpenCardVisibility={(card, colId) =>
                       setVisibilityTarget({ type: 'card', card, columnId: colId })
                     }
@@ -4202,6 +4411,8 @@ function HomeScreen({
               const totalCards =
                 boardCardCounts[b.id] ??
                 b.columns.reduce((acc, col) => acc + col.cards.length, 0);
+              const isClients = isClientsBoard(b);
+              const isFixed = Boolean(b.isFixed || isClients);
               return (
                 <motion.div
                   layout
@@ -4212,9 +4423,13 @@ function HomeScreen({
                   transition={{ duration: 0.24, ease: SMOOTH_EASE }}
                   whileHover={{ y: -4 }}
                   onClick={() => onSelectBoard(b.id)}
-                  className="group relative bg-[#262626] hover:bg-[#2C2C2C] border border-[#383838] hover:border-blue-500/50 rounded-2xl p-5 cursor-pointer transition-colors duration-200"
+                  className={`group relative bg-[#262626] hover:bg-[#2C2C2C] rounded-2xl p-5 cursor-pointer transition-colors duration-200 border ${
+                    isClients
+                      ? 'border-amber-500/40 hover:border-amber-400/70'
+                      : 'border-[#383838] hover:border-blue-500/50'
+                  }`}
                 >
-                  {isAdmin && (
+                  {isAdmin && !isFixed && (
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -4228,10 +4443,24 @@ function HomeScreen({
                   )}
 
                   <div className="flex items-center gap-2.5 mb-4">
-                    <div className="w-3 h-3 rounded-full bg-blue-500" />
-                    <h3 className="text-lg font-bold text-white group-hover:text-blue-300 transition-colors truncate">
+                    <div
+                      className={`w-3 h-3 rounded-full flex-shrink-0 ${
+                        isClients ? 'bg-amber-400' : 'bg-blue-500'
+                      }`}
+                    />
+                    <h3
+                      className={`text-lg font-bold text-white transition-colors truncate ${
+                        isClients ? 'group-hover:text-amber-300' : 'group-hover:text-blue-300'
+                      }`}
+                    >
                       {b.title}
                     </h3>
+                    {isClients && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/35 flex-shrink-0">
+                        <Pin className="w-2.5 h-2.5" />
+                        بورد ثابت
+                      </span>
+                    )}
                     {b.visibilityMode === 'restricted' && (
                       <Lock className="w-3.5 h-3.5 text-purple-300 flex-shrink-0" />
                     )}
@@ -4239,13 +4468,17 @@ function HomeScreen({
 
                   <div className="flex items-center gap-4 text-xs text-gray-400 border-t border-[#333333] pt-3">
                     <span className="flex items-center gap-1.5 text-gray-300">
-                      <Layers className="w-3.5 h-3.5 text-blue-400" />
+                      <Layers className={`w-3.5 h-3.5 ${isClients ? 'text-amber-400' : 'text-blue-400'}`} />
                       {b.columns.length} قوائم
                     </span>
                     <span>·</span>
                     <span className="flex items-center gap-1.5 text-gray-300">
-                      <CheckSquare className="w-3.5 h-3.5 text-purple-400" />
-                      {totalCards} مهام رئيسية
+                      {isClients ? (
+                        <UserCheck className="w-3.5 h-3.5 text-amber-400" />
+                      ) : (
+                        <CheckSquare className="w-3.5 h-3.5 text-purple-400" />
+                      )}
+                      {isClients ? `${totalCards} عملاء` : `${totalCards} مهام رئيسية`}
                     </span>
                   </div>
                 </motion.div>
@@ -4357,11 +4590,13 @@ function TaskFlowApp() {
 
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [managedUsers, setManagedUsers] = useState<ManagedUserRecord[]>([]);
+  const [managedUsersLoaded, setManagedUsersLoaded] = useState(false);
   const [userInvites, setUserInvites] = useState<UserInviteRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
 
   const [firestoreBoards, setFirestoreBoards] = useState<FirestoreBoardRecord[]>([]);
   const [boardsLoaded, setBoardsLoaded] = useState(false);
+  const ensuringClientsBoardRef = useRef(false);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
   const [activeBoardCards, setActiveBoardCards] = useState<FirestoreCardRecord[]>([]);
   const [boardCardCounts, setBoardCardCounts] = useState<Record<string, number>>({});
@@ -4447,11 +4682,18 @@ function TaskFlowApp() {
     );
     if (isAdmin) {
       unsubs.push(
-        subscribeManagedUsers(setManagedUsers, (err) => setAsyncError(err)),
+        subscribeManagedUsers(
+          (usersList) => {
+            setManagedUsers(usersList);
+            setManagedUsersLoaded(true);
+          },
+          (err) => setAsyncError(err)
+        ),
         subscribeUserInvites(setUserInvites, (err) => setAsyncError(err))
       );
     } else {
       setManagedUsers([]);
+      setManagedUsersLoaded(false);
       setUserInvites([]);
     }
     return () => {
@@ -4473,6 +4715,19 @@ function TaskFlowApp() {
     );
     return unsub;
   }, [firebaseUser, isActiveMember, isAdmin]);
+
+  // 3b. Auto-ensure fixed Clients board ("العملاء") exists for Admin
+  useEffect(() => {
+    if (!firebaseUser || !isActiveMember || !isAdmin || !boardsLoaded || !managedUsersLoaded) return;
+    const hasClients = firestoreBoards.some((b) => isClientsBoard(b));
+    if (hasClients || ensuringClientsBoardRef.current) return;
+    ensuringClientsBoardRef.current = true;
+    void ensureFixedClientsBoardInFirestore(managedUsers)
+      .catch((err) => setAsyncError(err instanceof Error ? err : new Error(String(err))))
+      .finally(() => {
+        ensuringClientsBoardRef.current = false;
+      });
+  }, [firebaseUser, isActiveMember, isAdmin, boardsLoaded, managedUsersLoaded, firestoreBoards, managedUsers]);
 
   // 4. Fetch board card counts via getCountFromServer for HomeScreen
   useEffect(() => {
@@ -4543,6 +4798,8 @@ function TaskFlowApp() {
       return {
         id: fb.id,
         title: fb.title,
+        boardKind: fb.boardKind,
+        isFixed: fb.isFixed,
         columns: isSelected ? sortColumnsEmptyLast(cols) : cols,
         visibilityMode: fb.visibilityMode,
         allowedDepartmentIds: fb.allowedDepartmentIds,
@@ -4862,6 +5119,7 @@ function TaskFlowApp() {
           <TaskDetailsPage
             card={loc.card}
             boardTitle={activeBoard.title}
+            isClients={isClientsBoard(activeBoard)}
             columnTitle={loc.columnTitle}
             path={loc.path}
             onUpdateCard={(updates) => {
