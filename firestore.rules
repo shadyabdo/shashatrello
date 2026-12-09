@@ -20,39 +20,15 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-
-    function isBoardOwner(boardId) {
-      return exists(/databases/$(database)/documents/boards/$(boardId)) &&
-             get(/databases/$(database)/documents/boards/$(boardId)).data.ownerId == request.auth.uid;
+    function isBoardExists(boardId) {
+      return exists(/databases/$(database)/documents/boards/$(boardId));
     }
 
     // ---- Validation Blueprints ----
-    function isValidUserPrivateProfile(data, userId) {
-      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt']) &&
-             data.uid is string && data.uid == userId &&
-             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-             data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
-             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 2048 && data.photoURL.matches('^https?://.*'))) &&
-             data.createdAt is timestamp &&
-             data.updatedAt is timestamp;
-    }
-
     function isValidBoard(data) {
-      return data.keys().hasAll(['ownerId', 'title', 'columns', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['ownerId', 'title', 'columns', 'createdAt', 'updatedAt']) &&
-             isValidId(data.ownerId) &&
+      return data.keys().hasAll(['title', 'columns', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['title', 'columns', 'createdAt', 'updatedAt', 'ownerId']) &&
+             (!('ownerId' in data) || isValidId(data.ownerId)) &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.columns is list && data.columns.size() <= 30 &&
              (data.columns.size() == 0 || data.columns[0] is map) &&
@@ -61,13 +37,13 @@ service cloud.firestore {
     }
 
     function isValidCard(data, boardId) {
-      return data.keys().hasAll(['ownerId', 'boardId', 'columnId', 'order', 'title', 'checklist', 'subCards', 'completed', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasAll(['boardId', 'columnId', 'order', 'title', 'checklist', 'subCards', 'completed', 'createdAt', 'updatedAt']) &&
              data.keys().hasOnly([
                'ownerId', 'boardId', 'columnId', 'order', 'title',
                'description', 'imageUrl', 'dueDate', 'priority',
                'checklist', 'subCards', 'completed', 'createdAt', 'updatedAt'
              ]) &&
-             isValidId(data.ownerId) &&
+             (!('ownerId' in data) || isValidId(data.ownerId)) &&
              isValidId(data.boardId) && data.boardId == boardId &&
              isValidId(data.columnId) &&
              data.order is number && data.order >= 0 && data.order <= 1000000 &&
@@ -86,10 +62,6 @@ service cloud.firestore {
     }
 
     // ---- Action-Based Update Helpers ----
-    function isProfileUpdateAction() {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
-    }
-
     function isBoardRenameAction() {
       return incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
     }
@@ -112,83 +84,47 @@ service cloud.firestore {
       ]);
     }
 
-    // ---- Collection Rules ----
+    // ---- Collection Rules (Login-Free Workspace with Strict Schema Validation) ----
 
-    // 1. Private User Profile (PII isolated)
-    match /users/{userId}/private/profile {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
-      allow create: if isVerifiedUser() &&
-                       isValidId(userId) &&
-                       isOwner(userId) &&
-                       isValidUserPrivateProfile(incoming(), userId) &&
-                       incoming().createdAt == request.time &&
-                       incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
-                       isValidId(userId) &&
-                       isOwner(userId) &&
-                       isValidUserPrivateProfile(incoming(), userId) &&
-                       incoming().uid == existing().uid &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt == request.time &&
-                       isProfileUpdateAction();
-      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
-    }
-
-    // 2. Boards
+    // 1. Boards
     match /boards/{boardId} {
-      allow get: if isSignedIn() && isValidId(boardId) && existing().ownerId == request.auth.uid;
-      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
-      allow create: if isVerifiedUser() &&
-                       isValidId(boardId) &&
+      allow get: if isValidId(boardId);
+      allow list: if request.time is timestamp;
+      allow create: if isValidId(boardId) &&
                        isValidBoard(incoming()) &&
-                       incoming().ownerId == request.auth.uid &&
                        incoming().createdAt == request.time &&
                        incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
-                       isValidId(boardId) &&
+      allow update: if isValidId(boardId) &&
                        isValidBoard(incoming()) &&
-                       existing().ownerId == request.auth.uid &&
-                       incoming().ownerId == existing().ownerId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt == request.time &&
                        (isBoardRenameAction() || isBoardColumnsAction() || isBoardFullEditAction());
-      allow delete: if isVerifiedUser() && isValidId(boardId) && existing().ownerId == request.auth.uid;
+      allow delete: if isValidId(boardId);
 
-      // 3. Cards Subcollection (Master Gate checks parent Board ownership)
+      // 2. Cards Subcollection (Master Gate checks parent Board existence)
       match /cards/{cardId} {
-        allow get: if isSignedIn() &&
-                      isValidId(boardId) &&
+        allow get: if isValidId(boardId) &&
                       isValidId(cardId) &&
-                      existing().ownerId == request.auth.uid &&
-                      isBoardOwner(boardId);
-        allow list: if isSignedIn() &&
-                       isValidId(boardId) &&
-                       existing().ownerId == request.auth.uid &&
-                       isBoardOwner(boardId);
-        allow create: if isVerifiedUser() &&
-                         isValidId(boardId) &&
+                      isBoardExists(boardId);
+        allow list: if isValidId(boardId) &&
+                       isBoardExists(boardId);
+        allow create: if isValidId(boardId) &&
                          isValidId(cardId) &&
                          isValidCard(incoming(), boardId) &&
-                         incoming().ownerId == request.auth.uid &&
                          incoming().createdAt == request.time &&
                          incoming().updatedAt == request.time &&
-                         isBoardOwner(boardId);
-        allow update: if isVerifiedUser() &&
-                         isValidId(boardId) &&
+                         isBoardExists(boardId);
+        allow update: if isValidId(boardId) &&
                          isValidId(cardId) &&
                          isValidCard(incoming(), boardId) &&
-                         existing().ownerId == request.auth.uid &&
-                         incoming().ownerId == existing().ownerId &&
                          incoming().boardId == existing().boardId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt == request.time &&
-                         isBoardOwner(boardId) &&
+                         isBoardExists(boardId) &&
                          (isCardMoveOrReorderAction() || isCardContentUpdateAction());
-        allow delete: if isVerifiedUser() &&
-                         isValidId(boardId) &&
+        allow delete: if isValidId(boardId) &&
                          isValidId(cardId) &&
-                         existing().ownerId == request.auth.uid &&
-                         isBoardOwner(boardId);
+                         isBoardExists(boardId);
       }
     }
   }

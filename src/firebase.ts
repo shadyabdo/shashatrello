@@ -1,16 +1,8 @@
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut as firebaseSignOut,
-  type User,
-} from 'firebase/auth';
-import {
   getFirestore,
   doc,
   collection,
-  getDoc,
   getDocs,
   getDocFromServer,
   getCountFromServer,
@@ -20,7 +12,6 @@ import {
   deleteField,
   writeBatch,
   query,
-  where,
   limit,
   onSnapshot,
   serverTimestamp,
@@ -32,8 +23,6 @@ import firebaseConfig from '../firebase-applet-config.json';
 // ---- Firebase Initialization ----
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
-const googleProvider = new GoogleAuthProvider();
 
 // ---- Connection Validation on Startup ----
 async function testConnection() {
@@ -82,16 +71,12 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      userId: null,
+      email: null,
+      emailVerified: false,
+      isAnonymous: false,
+      tenantId: null,
+      providerInfo: [],
     },
     operationType,
     path,
@@ -249,62 +234,9 @@ function timestampToIso(ts: unknown): string {
   return new Date().toISOString();
 }
 
-// ---- Auth Helpers ----
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  await upsertPrivateUserProfile(result.user);
-  return result.user;
-}
-
-export async function signOutUser(): Promise<void> {
-  await firebaseSignOut(auth);
-}
-
-export async function upsertPrivateUserProfile(user: User): Promise<void> {
-  const path = `users/${user.uid}/private/profile`;
-  const profileRef = doc(db, 'users', user.uid, 'private', 'profile');
-  const displayName = clampString(user.displayName || user.email?.split('@')[0] || 'مستخدم TaskFlow', 120) || 'مستخدم TaskFlow';
-  const email = (user.email || '').slice(0, 254);
-
-  try {
-    const snap = await getDoc(profileRef);
-    const payload: Record<string, unknown> = {
-      uid: user.uid,
-      displayName,
-      email,
-      updatedAt: serverTimestamp(),
-    };
-    if (isSafeHttpUrl(user.photoURL || undefined)) {
-      payload.photoURL = user.photoURL;
-    }
-
-    if (!snap.exists()) {
-      await setDoc(profileRef, {
-        ...payload,
-        createdAt: serverTimestamp(),
-      });
-    } else {
-      const updatePayload: Record<string, unknown> = {
-        displayName,
-        email,
-        updatedAt: serverTimestamp(),
-      };
-      if (isSafeHttpUrl(user.photoURL || undefined)) {
-        updatePayload.photoURL = user.photoURL;
-      } else if (snap.data()?.photoURL) {
-        updatePayload.photoURL = deleteField();
-      }
-      await updateDoc(profileRef, updatePayload);
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
 // ---- Firestore Board & Card Subscriptions ----
 export interface FirestoreBoardRecord {
   id: string;
-  ownerId: string;
   title: string;
   columns: ColumnMeta[];
   createdAt: string;
@@ -318,13 +250,12 @@ export interface FirestoreCardRecord {
   card: CardModel;
 }
 
-export function subscribeUserBoards(
-  uid: string,
+export function subscribeBoards(
   onData: (boards: FirestoreBoardRecord[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'boards';
-  const q = query(collection(db, path), where('ownerId', '==', uid), limit(50));
+  const q = query(collection(db, path), limit(50));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -332,7 +263,6 @@ export function subscribeUserBoards(
         const data = d.data();
         return {
           id: d.id,
-          ownerId: String(data.ownerId || uid),
           title: String(data.title || 'لوحة عمل'),
           columns: Array.isArray(data.columns)
             ? data.columns.map((c: { id?: string; title?: string }) => ({
@@ -361,13 +291,12 @@ export function subscribeUserBoards(
 }
 
 export function subscribeBoardCards(
-  uid: string,
   boardId: string,
   onData: (cards: FirestoreCardRecord[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = `boards/${boardId}/cards`;
-  const q = query(collection(db, 'boards', boardId, 'cards'), where('ownerId', '==', uid), limit(200));
+  const q = query(collection(db, 'boards', boardId, 'cards'), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -418,7 +347,6 @@ export function subscribeBoardCards(
 
 // ---- Board Mutations ----
 export async function createBoardInFirestore(
-  uid: string,
   boardId: string,
   title: string,
   columns: ColumnMeta[]
@@ -431,7 +359,6 @@ export async function createBoardInFirestore(
   }));
   try {
     await setDoc(doc(db, 'boards', cleanBoardId), {
-      ownerId: uid,
       title: clampString(title || 'لوحة جديدة', BLUEPRINT_LIMITS.BOARD_TITLE_MAX) || 'لوحة جديدة',
       columns: cleanColumns,
       createdAt: serverTimestamp(),
@@ -467,20 +394,22 @@ export async function updateBoardMetaInFirestore(
   }
 }
 
-export async function deleteBoardFromFirestore(uid: string, boardId: string): Promise<void> {
+export async function deleteBoardFromFirestore(boardId: string): Promise<void> {
   const cleanBoardId = sanitizeId(boardId);
   const path = `boards/${cleanBoardId}`;
   try {
     const cardsSnap = await getDocs(
-      query(collection(db, 'boards', cleanBoardId, 'cards'), where('ownerId', '==', uid), limit(200))
+      query(collection(db, 'boards', cleanBoardId, 'cards'), limit(200))
     );
-    const batch = writeBatch(db);
-    cardsSnap.docs.forEach((d) => {
-      setLocalCardCover(d.id, undefined);
-      batch.delete(d.ref);
-    });
-    batch.delete(doc(db, 'boards', cleanBoardId));
-    await batch.commit();
+    if (!cardsSnap.empty) {
+      const cardsBatch = writeBatch(db);
+      cardsSnap.docs.forEach((d) => {
+        setLocalCardCover(d.id, undefined);
+        cardsBatch.delete(d.ref);
+      });
+      await cardsBatch.commit();
+    }
+    await deleteDoc(doc(db, 'boards', cleanBoardId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -488,7 +417,6 @@ export async function deleteBoardFromFirestore(uid: string, boardId: string): Pr
 
 // ---- Card Mutations ----
 function buildCardCreatePayload(
-  uid: string,
   boardId: string,
   columnId: string,
   order: number,
@@ -496,7 +424,6 @@ function buildCardCreatePayload(
 ): Record<string, unknown> {
   const cleanCardId = sanitizeId(card.id);
   const payload: Record<string, unknown> = {
-    ownerId: uid,
     boardId: sanitizeId(boardId),
     columnId: sanitizeId(columnId),
     order: Math.max(0, Math.min(BLUEPRINT_LIMITS.ORDER_MAX, Math.round(order))),
@@ -529,7 +456,6 @@ function buildCardCreatePayload(
 }
 
 export async function createCardInFirestore(
-  uid: string,
   boardId: string,
   columnId: string,
   order: number,
@@ -541,7 +467,7 @@ export async function createCardInFirestore(
   try {
     await setDoc(
       doc(db, 'boards', cleanBoardId, 'cards', cleanCardId),
-      buildCardCreatePayload(uid, cleanBoardId, columnId, order, card)
+      buildCardCreatePayload(cleanBoardId, columnId, order, card)
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -645,7 +571,6 @@ export async function deleteCardFromFirestore(boardId: string, cardId: string): 
 }
 
 export async function moveCardAcrossBoardsInFirestore(
-  uid: string,
   sourceBoardId: string,
   targetBoardId: string,
   targetColumnId: string,
@@ -661,7 +586,7 @@ export async function moveCardAcrossBoardsInFirestore(
     batch.delete(doc(db, 'boards', cleanSourceBoardId, 'cards', cleanCardId));
     batch.set(
       doc(db, 'boards', cleanTargetBoardId, 'cards', cleanCardId),
-      buildCardCreatePayload(uid, cleanTargetBoardId, targetColumnId, targetOrder, card)
+      buildCardCreatePayload(cleanTargetBoardId, targetColumnId, targetOrder, card)
     );
     await batch.commit();
   } catch (error) {
@@ -669,11 +594,11 @@ export async function moveCardAcrossBoardsInFirestore(
   }
 }
 
-export async function getBoardCardsCount(uid: string, boardId: string): Promise<number> {
+export async function getBoardCardsCount(boardId: string): Promise<number> {
   const cleanBoardId = sanitizeId(boardId);
   const path = `boards/${cleanBoardId}/cards`;
   try {
-    const q = query(collection(db, 'boards', cleanBoardId, 'cards'), where('ownerId', '==', uid));
+    const q = query(collection(db, 'boards', cleanBoardId, 'cards'));
     const snap = await getCountFromServer(q);
     return snap.data().count;
   } catch (error) {
@@ -681,7 +606,7 @@ export async function getBoardCardsCount(uid: string, boardId: string): Promise<
   }
 }
 
-export async function importLocalBoardsToFirestore(uid: string, boards: BoardModel[]): Promise<void> {
+export async function importLocalBoardsToFirestore(boards: BoardModel[]): Promise<void> {
   const path = 'boards';
   const targetBoards = boards.slice(0, 10);
   try {
@@ -693,7 +618,6 @@ export async function importLocalBoardsToFirestore(uid: string, boards: BoardMod
         title: clampString(c.title || 'قائمة', BLUEPRINT_LIMITS.BOARD_TITLE_MAX) || 'قائمة',
       }));
       boardBatch.set(doc(db, 'boards', cleanBoardId), {
-        ownerId: uid,
         title: clampString(board.title || 'لوحة عمل', BLUEPRINT_LIMITS.BOARD_TITLE_MAX) || 'لوحة عمل',
         columns: cleanColumns,
         createdAt: serverTimestamp(),
@@ -713,7 +637,7 @@ export async function importLocalBoardsToFirestore(uid: string, boards: BoardMod
           const cleanCardId = sanitizeId(card.id);
           cardsBatch.set(
             doc(db, 'boards', cleanBoardId, 'cards', cleanCardId),
-            buildCardCreatePayload(uid, cleanBoardId, cleanColId, idx, card)
+            buildCardCreatePayload(cleanBoardId, cleanColId, idx, card)
           );
         });
       });

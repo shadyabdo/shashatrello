@@ -47,23 +47,16 @@ import {
   ExternalLink,
   Edit3,
   Palette,
-  LogOut,
-  LogIn,
   Cloud,
   AlertTriangle,
   RefreshCw,
   Upload,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import { v4 as uuidv4 } from 'uuid';
 import confetti from 'canvas-confetti';
 import {
-  auth,
-  signInWithGoogle,
-  signOutUser,
-  upsertPrivateUserProfile,
-  subscribeUserBoards,
+  subscribeBoards,
   subscribeBoardCards,
   createBoardInFirestore,
   updateBoardMetaInFirestore,
@@ -2839,8 +2832,6 @@ function DroppableColumn({
 function BoardView({
   board,
   boards,
-  user,
-  onSignOut,
   onRenameBoard,
   onUpdateColumns,
   onCreateCard,
@@ -2854,8 +2845,6 @@ function BoardView({
 }: {
   board: Board;
   boards: Board[];
-  user: User;
-  onSignOut: () => void;
   onRenameBoard: (boardId: string, title: string) => void;
   onUpdateColumns: (boardId: string, columns: { id: string; title: string }[]) => void;
   onCreateCard: (boardId: string, columnId: string, order: number, card: Card) => void;
@@ -3300,14 +3289,6 @@ function BoardView({
             <ImagePlus className="w-4 h-4 text-emerald-400" />
             <span className="hidden sm:inline">إعدادات الصور</span>
           </button>
-
-          <button
-            onClick={onSignOut}
-            className="flex items-center gap-1.5 text-xs sm:text-sm text-gray-300 hover:text-rose-300 bg-[#303030] hover:bg-rose-500/15 border border-[#444444] hover:border-rose-500/40 px-3 py-1.5 rounded-xl transition-colors"
-            title={`تسجيل الخروج (${user.email || ''})`}
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
         </div>
       </div>
 
@@ -3446,26 +3427,22 @@ function BoardView({
 function HomeScreen({
   boards,
   boardCardCounts,
-  user,
   hasLocalBoardsToImport,
   isImportingLocal,
   onImportLocalBoards,
   onDismissLocalImport,
   onCreateStarterBoard,
-  onSignOut,
   onSelectBoard,
   onCreateBoard,
   onDeleteBoard,
 }: {
   boards: Board[];
   boardCardCounts: Record<string, number>;
-  user: User;
   hasLocalBoardsToImport: boolean;
   isImportingLocal: boolean;
   onImportLocalBoards: () => void;
   onDismissLocalImport: () => void;
   onCreateStarterBoard: () => void;
-  onSignOut: () => void;
   onSelectBoard: (boardId: string) => void;
   onCreateBoard: (title: string) => void;
   onDeleteBoard: (boardId: string) => void;
@@ -3506,33 +3483,12 @@ function HomeScreen({
           </div>
 
           <div className="flex items-center gap-2.5 flex-shrink-0">
-            <div className="hidden sm:flex items-center gap-2 bg-[#1C1C1C] border border-[#383838] px-3 py-1.5 rounded-xl text-xs text-gray-200">
-              {user.photoURL && (
-                <img
-                  src={user.photoURL}
-                  alt={user.displayName || 'User'}
-                  className="w-5 h-5 rounded-full object-cover"
-                />
-              )}
-              <span className="max-w-[140px] truncate font-medium">
-                {user.displayName || user.email}
-              </span>
-            </div>
-
             <button
               onClick={() => setIsCreating(true)}
               className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors flex items-center gap-2"
             >
               <Plus className="w-4 h-4" />
               <span>لوحة جديدة</span>
-            </button>
-
-            <button
-              onClick={onSignOut}
-              className="p-2 bg-[#303030] hover:bg-rose-500/15 text-gray-300 hover:text-rose-300 border border-[#444444] hover:border-rose-500/40 rounded-xl transition-colors"
-              title="تسجيل الخروج"
-            >
-              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -3779,11 +3735,6 @@ class FirebaseErrorBoundary extends Component<{ children: ReactNode }, ErrorBoun
 // MAIN APP ROOT (FIREBASE INTEGRATED)
 // ==========================================
 function TaskFlowApp() {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-
   const [firestoreBoards, setFirestoreBoards] = useState<FirestoreBoardRecord[]>([]);
   const [boardsLoaded, setBoardsLoaded] = useState(false);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
@@ -3805,34 +3756,16 @@ function TaskFlowApp() {
     });
   };
 
-  // 1. Auth Readiness Gate
+  // 1. Check for pre-existing local boards on mount
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
-      setUser(firebaseUser);
-      setAuthReady(true);
-      if (firebaseUser) {
-        runFirestoreOp(upsertPrivateUserProfile(firebaseUser));
-        const migrated = localStorage.getItem(`taskflow-migrated-${firebaseUser.uid}`);
-        const localSaved = readSavedLocalBoards();
-        setHasLocalBoardsToImport(!migrated && localSaved.length > 0);
-      } else {
-        setFirestoreBoards([]);
-        setBoardsLoaded(false);
-        setActiveBoardId(null);
-        setActiveBoardCards([]);
-        setActiveCardPath([]);
-        setBoardCardCounts({});
-        setHasLocalBoardsToImport(false);
-      }
-    });
-    return unsub;
+    const migrated = localStorage.getItem('taskflow-migrated-workspace');
+    const localSaved = readSavedLocalBoards();
+    setHasLocalBoardsToImport(!migrated && localSaved.length > 0);
   }, []);
 
-  // 2. Subscribe to User's Boards when authenticated
+  // 2. Subscribe to Boards directly
   useEffect(() => {
-    if (!authReady || !user) return;
-    const unsub = subscribeUserBoards(
-      user.uid,
+    const unsub = subscribeBoards(
       (records) => {
         setFirestoreBoards(records);
         setBoardsLoaded(true);
@@ -3840,15 +3773,15 @@ function TaskFlowApp() {
       (err) => setAsyncError(err)
     );
     return unsub;
-  }, [authReady, user]);
+  }, []);
 
   // 3. Fetch board card counts via getCountFromServer for HomeScreen
   useEffect(() => {
-    if (!authReady || !user || firestoreBoards.length === 0) return;
+    if (firestoreBoards.length === 0) return;
     let cancelled = false;
     Promise.all(
       firestoreBoards.map(async (b) => {
-        const count = await getBoardCardsCount(user.uid, b.id);
+        const count = await getBoardCardsCount(b.id);
         return [b.id, count] as const;
       })
     )
@@ -3863,16 +3796,15 @@ function TaskFlowApp() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, firestoreBoards]);
+  }, [firestoreBoards]);
 
   // 4. Subscribe to Active Board's Cards when a board is opened
   useEffect(() => {
     setActiveBoardCards([]);
-    if (!authReady || !user || !activeBoardId) {
+    if (!activeBoardId) {
       return;
     }
     const unsub = subscribeBoardCards(
-      user.uid,
       activeBoardId,
       (cards) => {
         setActiveBoardCards(cards);
@@ -3881,7 +3813,7 @@ function TaskFlowApp() {
       (err) => setAsyncError(err)
     );
     return unsub;
-  }, [authReady, user, activeBoardId]);
+  }, [activeBoardId]);
 
   // Combine Firestore board records with active board's live cards
   const boards: Board[] = useMemo(() => {
@@ -3919,24 +3851,7 @@ function TaskFlowApp() {
     }
   }, [activeBoard, activeCardPath, activeBoardCards.length]);
 
-  const handleGoogleLogin = async () => {
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    await signOutUser();
-  };
-
   const handleImportLocalBoards = async () => {
-    if (!user) return;
     const localBoards = readSavedLocalBoards();
     if (localBoards.length === 0) {
       setHasLocalBoardsToImport(false);
@@ -3944,8 +3859,8 @@ function TaskFlowApp() {
     }
     setIsImportingLocal(true);
     try {
-      await importLocalBoardsToFirestore(user.uid, localBoards);
-      localStorage.setItem(`taskflow-migrated-${user.uid}`, '1');
+      await importLocalBoardsToFirestore(localBoards);
+      localStorage.setItem('taskflow-migrated-workspace', '1');
       setHasLocalBoardsToImport(false);
     } finally {
       setIsImportingLocal(false);
@@ -3953,90 +3868,43 @@ function TaskFlowApp() {
   };
 
   const handleDismissLocalImport = () => {
-    if (!user) return;
-    localStorage.setItem(`taskflow-migrated-${user.uid}`, 'dismissed');
+    localStorage.setItem('taskflow-migrated-workspace', 'dismissed');
     setHasLocalBoardsToImport(false);
   };
 
   const handleCreateBoard = async (title: string) => {
-    if (!user) return;
     const newId = uuidv4();
     const defaultCols = [
       { id: uuidv4(), title: 'قائمة المهام' },
       { id: uuidv4(), title: 'قيد التنفيذ' },
       { id: uuidv4(), title: 'مكتمل' },
     ];
-    await createBoardInFirestore(user.uid, newId, title, defaultCols);
+    await createBoardInFirestore(newId, title, defaultCols);
     setActiveBoardId(newId);
   };
 
   const handleCreateStarterBoard = async () => {
-    if (!user) return;
     const starter = createStarterBoardTemplate();
-    await importLocalBoardsToFirestore(user.uid, [starter]);
+    await importLocalBoardsToFirestore([starter]);
     setActiveBoardId(starter.id);
   };
 
   const handleDeleteBoard = async (boardId: string) => {
-    if (!user) return;
     if (activeBoardId === boardId) {
       setActiveBoardId(null);
       setActiveCardPath([]);
     }
-    await deleteBoardFromFirestore(user.uid, boardId);
+    await deleteBoardFromFirestore(boardId);
   };
 
   const renderContent = () => {
-    if (!authReady || (user && !boardsLoaded)) {
+    if (!boardsLoaded) {
       return (
         <div className="min-h-screen flex items-center justify-center p-4 text-white">
           <div className="bg-[#262626] border border-[#3E3E3E] rounded-2xl px-6 py-5 flex items-center gap-3">
             <Loader2 className="w-5 h-5 animate-spin text-blue-400" />
             <span className="text-sm font-medium">جاري الاتصال بقاعدة البيانات...</span>
           </div>
-        </div>
-      );
-    }
-
-    if (!user) {
-      return (
-        <div className="min-h-screen flex items-center justify-center p-4 text-white">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0.24, ease: SMOOTH_EASE }}
-            className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-7 w-[420px] max-w-[94vw] text-center space-y-5"
-          >
-            <div className="bg-blue-600 w-14 h-14 rounded-2xl flex items-center justify-center mx-auto text-white">
-              <BoardIcon className="w-7 h-7" />
-            </div>
-
-            <div className="space-y-1.5">
-              <h1 className="text-2xl font-bold text-white">TaskFlow</h1>
-              <p className="text-sm text-gray-300 leading-relaxed">
-                سجّل الدخول بحساب Google لحفظ لوحاتك ومهامك في قاعدة بيانات Firebase ومزامنتها بأمان.
-              </p>
-            </div>
-
-            {authError && (
-              <div className="bg-rose-500/15 border border-rose-500/40 text-rose-300 rounded-xl p-3 text-xs leading-relaxed">
-                {authError}
-              </div>
-            )}
-
-            <button
-              onClick={handleGoogleLogin}
-              disabled={authLoading}
-              className="w-full bg-blue-600 hover:bg-blue-500 text-white py-3 px-4 rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2.5 disabled:opacity-50"
-            >
-              {authLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <LogIn className="w-4 h-4" />
-              )}
-              <span>تسجيل الدخول باستخدام Google</span>
-            </button>
-          </motion.div>
         </div>
       );
     }
@@ -4131,8 +3999,6 @@ function TaskFlowApp() {
         <BoardView
           board={activeBoard}
           boards={boards}
-          user={user}
-          onSignOut={() => void handleSignOut()}
           onRenameBoard={(boardId, title) => {
             runFirestoreOp(updateBoardMetaInFirestore(boardId, { title }));
           }}
@@ -4140,7 +4006,7 @@ function TaskFlowApp() {
             runFirestoreOp(updateBoardMetaInFirestore(boardId, { columns }));
           }}
           onCreateCard={(boardId, columnId, order, card) => {
-            runFirestoreOp(createCardInFirestore(user.uid, boardId, columnId, order, card));
+            runFirestoreOp(createCardInFirestore(boardId, columnId, order, card));
           }}
           onUpdateCard={(boardId, cardId, updates) => {
             runFirestoreOp(updateCardInFirestore(boardId, cardId, updates));
@@ -4154,7 +4020,6 @@ function TaskFlowApp() {
           onMoveCardAcrossBoards={(sourceBoardId, targetBoardId, targetColumnId, card) => {
             runFirestoreOp(
               moveCardAcrossBoardsInFirestore(
-                user.uid,
                 sourceBoardId,
                 targetBoardId,
                 targetColumnId,
@@ -4183,13 +4048,11 @@ function TaskFlowApp() {
       <HomeScreen
         boards={boards}
         boardCardCounts={boardCardCounts}
-        user={user}
         hasLocalBoardsToImport={hasLocalBoardsToImport}
         isImportingLocal={isImportingLocal}
         onImportLocalBoards={() => runFirestoreOp(handleImportLocalBoards())}
         onDismissLocalImport={handleDismissLocalImport}
         onCreateStarterBoard={() => runFirestoreOp(handleCreateStarterBoard())}
-        onSignOut={() => void handleSignOut()}
         onSelectBoard={(id) => {
           setActiveBoardId(id);
           setActiveCardPath([]);
@@ -4205,10 +4068,8 @@ function TaskFlowApp() {
       ? findCardInBoard(activeBoard, activeCardPath[activeCardPath.length - 1])
       : null;
 
-  const viewKey = !authReady || (user && !boardsLoaded)
+  const viewKey = !boardsLoaded
     ? 'loading'
-    : !user
-    ? 'auth'
     : activeTaskLoc
     ? `task-${activeTaskLoc.card.id}`
     : activeBoard
