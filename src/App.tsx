@@ -34,8 +34,17 @@ import {
   CheckSquare,
   Flag,
   ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  ChevronLeft,
+  Check,
+  FolderTree,
+  Sparkles,
+  ExternalLink,
+  Edit3,
 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
+import confetti from 'canvas-confetti';
 
 // ---- ImgBB image upload helpers ----
 const IMGBB_API_KEY_STORAGE = 'imgbb-api-key';
@@ -74,30 +83,38 @@ async function uploadImageToImgbb(file: File, apiKey: string): Promise<string> {
   return json.data.url as string;
 }
 
-// Settings modal for configuring the ImgBB API key
+// Settings modal for configuring the ImgBB API key (Tuned for #1F1F1F)
 function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
   const [key, setKey] = useState(getImgbbApiKey());
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={onClose}>
-      <div className="bg-white rounded-xl p-6 w-96 max-w-[90vw] shadow-2xl" onClick={e => e.stopPropagation()}>
+    <div
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-96 max-w-[92vw] shadow-2xl text-white"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
-            <KeyRound className="w-5 h-5 text-blue-600" />
+          <h3 className="text-lg font-bold text-white flex items-center gap-2">
+            <KeyRound className="w-5 h-5 text-blue-400" />
             إعداد ImgBB
           </h3>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
-            <X className="w-5 h-5 text-gray-500" />
+          <button
+            onClick={onClose}
+            className="p-1 hover:bg-[#333333] rounded-lg text-gray-400 hover:text-white transition-colors"
+          >
+            <X className="w-5 h-5" />
           </button>
         </div>
-        <p className="text-sm text-gray-600 mb-3 leading-relaxed">
-          أدخل مفتاح API الخاص بك من خدمة ImgBB لرفع صور المهام.
-          يمكنك الحصول على مفتاح مجاني من{' '}
+        <p className="text-sm text-gray-300 mb-4 leading-relaxed">
+          أدخل مفتاح API الخاص بك من خدمة ImgBB لرفع صور المهام. يمكنك الحصول على مفتاح مجاني من{' '}
           <a
             href="https://api.imgbb.com/"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-blue-600 underline"
+            className="text-blue-400 hover:underline"
           >
             api.imgbb.com
           </a>
@@ -107,21 +124,21 @@ function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
           onChange={(e) => setKey(e.target.value)}
           placeholder="ImgBB API Key"
           dir="ltr"
-          className="w-full p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-500 font-mono"
+          className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm focus:outline-none focus:border-blue-500 font-mono text-white placeholder-gray-500"
         />
-        <div className="flex gap-2 mt-5">
+        <div className="flex gap-2.5 mt-5">
           <button
             onClick={() => {
               setStoredImgbbApiKey(key);
               onClose();
             }}
-            className="flex-1 bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors"
+            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium transition-colors shadow-lg shadow-blue-600/30"
           >
             حفظ
           </button>
           <button
             onClick={onClose}
-            className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors"
+            className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] transition-colors"
           >
             إلغاء
           </button>
@@ -131,8 +148,8 @@ function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-// Types
-interface Card {
+// Data Types
+export interface Card {
   id: string;
   title: string;
   description?: string;
@@ -140,33 +157,158 @@ interface Card {
   dueDate?: string;
   priority?: 'low' | 'medium' | 'high';
   checklist?: { id: string; text: string; done: boolean }[];
+  subCards?: Card[]; // Recursive nested cards! Supports cards inside cards inside cards
+  completed?: boolean;
   createdAt: string;
 }
 
-const PRIORITY_META: Record<'low' | 'medium' | 'high', { label: string; className: string }> = {
-  low: { label: 'منخفضة', className: 'bg-green-100 text-green-700 border-green-300' },
-  medium: { label: 'متوسطة', className: 'bg-yellow-100 text-yellow-700 border-yellow-300' },
-  high: { label: 'عالية', className: 'bg-red-100 text-red-700 border-red-300' },
+export const PRIORITY_META: Record<'low' | 'medium' | 'high', { label: string; className: string; dot: string }> = {
+  low: {
+    label: 'منخفضة',
+    className: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+    dot: 'bg-emerald-400',
+  },
+  medium: {
+    label: 'متوسطة',
+    className: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+    dot: 'bg-amber-400',
+  },
+  high: {
+    label: 'عالية',
+    className: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+    dot: 'bg-rose-400',
+  },
 };
 
-interface Column {
+export interface Column {
   id: string;
   title: string;
   cards: Card[];
 }
 
-interface Board {
+export interface Board {
   id: string;
   title: string;
   columns: Column[];
   createdAt: string;
 }
 
-// Initial data
+// Recursive Helper Functions
+export interface CardLocation {
+  card: Card;
+  parentCard: Card | null;
+  columnId: string;
+  columnTitle: string;
+  path: Card[]; // from root ancestor down to current card
+}
+
+export function findCardInBoard(board: Board, targetId: string): CardLocation | null {
+  for (const col of board.columns) {
+    const loc = searchCards(col.cards, targetId, null, col.id, col.title, []);
+    if (loc) return loc;
+  }
+  return null;
+}
+
+function searchCards(
+  cards: Card[],
+  targetId: string,
+  parent: Card | null,
+  columnId: string,
+  columnTitle: string,
+  currentPath: Card[]
+): CardLocation | null {
+  for (const card of cards) {
+    const newPath = [...currentPath, card];
+    if (card.id === targetId) {
+      return { card, parentCard: parent, columnId, columnTitle, path: newPath };
+    }
+    if (card.subCards && card.subCards.length > 0) {
+      const found = searchCards(card.subCards, targetId, card, columnId, columnTitle, newPath);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+export function updateCardInCards(cards: Card[], targetId: string, updates: Partial<Card>): Card[] {
+  return cards.map((card) => {
+    if (card.id === targetId) {
+      return { ...card, ...updates };
+    }
+    if (card.subCards && card.subCards.length > 0) {
+      return {
+        ...card,
+        subCards: updateCardInCards(card.subCards, targetId, updates),
+      };
+    }
+    return card;
+  });
+}
+
+export function addSubCardToCards(cards: Card[], parentId: string, newCard: Card): Card[] {
+  return cards.map((card) => {
+    if (card.id === parentId) {
+      return {
+        ...card,
+        subCards: [...(card.subCards || []), newCard],
+      };
+    }
+    if (card.subCards && card.subCards.length > 0) {
+      return {
+        ...card,
+        subCards: addSubCardToCards(card.subCards, parentId, newCard),
+      };
+    }
+    return card;
+  });
+}
+
+export function deleteCardFromCards(cards: Card[], targetId: string): Card[] {
+  return cards
+    .filter((card) => card.id !== targetId)
+    .map((card) => {
+      if (card.subCards && card.subCards.length > 0) {
+        return {
+          ...card,
+          subCards: deleteCardFromCards(card.subCards, targetId),
+        };
+      }
+      return card;
+    });
+}
+
+export function getSubCardsStats(card: Card): { total: number; completed: number; progress: number } {
+  const subCards = card.subCards || [];
+  if (subCards.length === 0) return { total: 0, completed: 0, progress: 0 };
+
+  let total = 0;
+  let completed = 0;
+
+  function countRecursive(items: Card[]) {
+    for (const item of items) {
+      total++;
+      if (item.completed) completed++;
+      if (item.subCards && item.subCards.length > 0) {
+        countRecursive(item.subCards);
+      }
+    }
+  }
+
+  countRecursive(subCards);
+  const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
+  return { total, completed, progress };
+}
+
+// Initial Data with nested cards demo
 const createInitialData = (): Board[] => {
   const saved = localStorage.getItem('trello-boards');
   if (saved) {
-    return JSON.parse(saved);
+    try {
+      return JSON.parse(saved);
+    } catch {
+      // fallback
+    }
   }
   return [
     {
@@ -178,22 +320,80 @@ const createInitialData = (): Board[] => {
           id: uuidv4(),
           title: 'قائمة المهام',
           cards: [
-            { id: uuidv4(), title: 'تصميم واجهة المستخدم', createdAt: new Date().toISOString() },
-            { id: uuidv4(), title: 'تطوير الـ Backend', createdAt: new Date().toISOString() },
+            {
+              id: uuidv4(),
+              title: 'تصميم واجهة المستخدم',
+              description: 'تصميم لوحة التحكم والصفحات التفصيلية للمهام بالدارك مود #1F1F1F',
+              priority: 'high',
+              dueDate: new Date(Date.now() + 86400000 * 2).toISOString(),
+              createdAt: new Date().toISOString(),
+              checklist: [
+                { id: uuidv4(), text: 'تجهيز لوحة الألوان الداكنة #1F1F1F', done: true },
+                { id: uuidv4(), text: 'تحسين تباين النصوص والعناصر بدقة', done: false },
+              ],
+              subCards: [
+                {
+                  id: uuidv4(),
+                  title: 'تصميم شاشات الموبايل',
+                  priority: 'medium',
+                  createdAt: new Date().toISOString(),
+                  checklist: [{ id: uuidv4(), text: 'اختبار اللمس والسحب', done: false }],
+                  subCards: [
+                    {
+                      id: uuidv4(),
+                      title: 'رسم نموذج مبدئي (Wireframe)',
+                      priority: 'low',
+                      completed: true,
+                      createdAt: new Date().toISOString(),
+                    },
+                    {
+                      id: uuidv4(),
+                      title: 'تحديد أحجام الخطوط',
+                      priority: 'medium',
+                      createdAt: new Date().toISOString(),
+                    },
+                  ],
+                },
+                {
+                  id: uuidv4(),
+                  title: 'اختيار الخطوط والأيقونات',
+                  completed: true,
+                  priority: 'low',
+                  createdAt: new Date().toISOString(),
+                },
+              ],
+            },
+            {
+              id: uuidv4(),
+              title: 'تطوير الـ Backend',
+              priority: 'medium',
+              createdAt: new Date().toISOString(),
+            },
           ],
         },
         {
           id: uuidv4(),
           title: 'قيد التنفيذ',
           cards: [
-            { id: uuidv4(), title: 'إعداد قاعدة البيانات', createdAt: new Date().toISOString() },
+            {
+              id: uuidv4(),
+              title: 'إعداد قاعدة البيانات وحفظ الحالة',
+              priority: 'high',
+              createdAt: new Date().toISOString(),
+            },
           ],
         },
         {
           id: uuidv4(),
           title: 'مكتمل',
           cards: [
-            { id: uuidv4(), title: 'تحليل المتطلبات', createdAt: new Date().toISOString() },
+            {
+              id: uuidv4(),
+              title: 'تحليل المتطلبات وهيكلة الكروت المتداخلة',
+              completed: true,
+              priority: 'low',
+              createdAt: new Date().toISOString(),
+            },
           ],
         },
       ],
@@ -201,7 +401,7 @@ const createInitialData = (): Board[] => {
   ];
 };
 
-// Move Card Modal
+// Move Card Modal (Tuned for #1F1F1F)
 function MoveCardModal({
   card,
   boards,
@@ -219,59 +419,82 @@ function MoveCardModal({
 }) {
   const [selectedBoardId, setSelectedBoardId] = useState(currentBoardId);
   const [selectedColumnId, setSelectedColumnId] = useState('');
-  
-  const selectedBoard = boards.find(b => b.id === selectedBoardId);
-  const availableColumns = selectedBoard?.columns.filter(c => c.id !== currentColumnId || selectedBoardId !== currentBoardId) || [];
+
+  const selectedBoard = boards.find((b) => b.id === selectedBoardId);
+  const availableColumns =
+    selectedBoard?.columns.filter(
+      (c) => c.id !== currentColumnId || selectedBoardId !== currentBoardId
+    ) || [];
 
   useEffect(() => {
     if (availableColumns.length > 0 && !selectedColumnId) {
       setSelectedColumnId(availableColumns[0].id);
     }
-  }, [selectedBoardId]);
+  }, [selectedBoardId, availableColumns, selectedColumnId]);
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={onClose}>
-      <div className="bg-white rounded-xl p-6 w-96 max-w-[90vw] shadow-2xl" onClick={e => e.stopPropagation()}>
+    <div
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-96 max-w-[92vw] shadow-2xl text-white"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-bold text-gray-800">نقل المهمة</h3>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
-            <X className="w-5 h-5 text-gray-500" />
+          <h3 className="text-lg font-bold text-white flex items-center gap-2">
+            <Layers className="w-5 h-5 text-blue-400" />
+            نقل المهمة
+          </h3>
+          <button
+            onClick={onClose}
+            className="p-1 hover:bg-[#333333] rounded-lg text-gray-400 hover:text-white transition-colors"
+          >
+            <X className="w-5 h-5" />
           </button>
         </div>
-        <p className="text-sm text-gray-600 mb-4">نقل: "{card.title}"</p>
-        
-        <div className="space-y-3">
+        <p className="text-sm text-gray-300 mb-4 truncate">نقل: «{card.title}»</p>
+
+        <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">اختر اللوحة</label>
+            <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
+              اختر اللوحة
+            </label>
             <select
               value={selectedBoardId}
               onChange={(e) => {
                 setSelectedBoardId(e.target.value);
                 setSelectedColumnId('');
               }}
-              className="w-full p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-500"
+              className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
             >
-              {boards.map(b => (
-                <option key={b.id} value={b.id}>{b.title}</option>
+              {boards.map((b) => (
+                <option key={b.id} value={b.id} className="bg-[#262626]">
+                  {b.title}
+                </option>
               ))}
             </select>
           </div>
-          
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">اختر القائمة</label>
+            <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
+              اختر القائمة
+            </label>
             <select
               value={selectedColumnId}
               onChange={(e) => setSelectedColumnId(e.target.value)}
-              className="w-full p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-500"
+              className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
             >
-              {availableColumns.map(c => (
-                <option key={c.id} value={c.id}>{c.title}</option>
+              {availableColumns.map((c) => (
+                <option key={c.id} value={c.id} className="bg-[#262626]">
+                  {c.title}
+                </option>
               ))}
             </select>
           </div>
         </div>
 
-        <div className="flex gap-2 mt-5">
+        <div className="flex gap-2.5 mt-6">
           <button
             onClick={() => {
               if (selectedColumnId) {
@@ -279,13 +502,13 @@ function MoveCardModal({
               }
             }}
             disabled={!selectedColumnId}
-            className="flex-1 bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-blue-600/30"
           >
             نقل
           </button>
           <button
             onClick={onClose}
-            className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors"
+            className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] transition-colors"
           >
             إلغاء
           </button>
@@ -295,45 +518,52 @@ function MoveCardModal({
   );
 }
 
-// Task Details Modal - full page for a task
-function TaskDetailsModal({
+// ==========================================
+// DEDICATED FULL PAGE FOR TASK DETAILS
+// (صفحة مخصصة للمهمة بدلاً من popup بألوان #1F1F1F)
+// ==========================================
+function TaskDetailsPage({
   card,
+  boardTitle,
   columnTitle,
+  path,
   onUpdateCard,
-  onDelete,
-  onClose,
+  onAddSubCard,
+  onDeleteCard,
+  onOpenCard,
+  onBack,
+  allColumns,
+  onMoveToColumn,
 }: {
   card: Card;
+  boardTitle: string;
   columnTitle: string;
+  path: Card[];
   onUpdateCard: (updates: Partial<Card>) => void;
-  onDelete: () => void;
-  onClose: () => void;
+  onAddSubCard: (parentCardId: string, title: string) => void;
+  onDeleteCard: () => void;
+  onOpenCard: (cardId: string) => void;
+  onBack: () => void;
+  allColumns: { id: string; title: string }[];
+  onMoveToColumn: (targetColumnId: string) => void;
 }) {
   const [editTitle, setEditTitle] = useState(card.title);
   const [editDesc, setEditDesc] = useState(card.description || '');
   const [descEditing, setDescEditing] = useState(false);
+  const [newSubCardTitle, setNewSubCardTitle] = useState('');
   const [newCheckItem, setNewCheckItem] = useState('');
+  const [isUploading, setIsUploading] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [showImageUrlBox, setShowImageUrlBox] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const titleRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const titleInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setEditTitle(card.title);
     setEditDesc(card.description || '');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [card.id]);
 
   const saveTitle = () => {
@@ -349,26 +579,67 @@ function TaskDetailsModal({
     setDescEditing(false);
   };
 
-  const handleImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleToggleComplete = () => {
+    const nextCompleted = !card.completed;
+    onUpdateCard({ completed: nextCompleted });
+    if (nextCompleted) {
+      confetti({
+        particleCount: 65,
+        spread: 70,
+        origin: { y: 0.6 },
+      });
+    }
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadError('الملف المختار ليس صورة صالحة');
+      return;
+    }
     const apiKey = getImgbbApiKey();
-    if (!apiKey) return;
+    if (!apiKey) {
+      setUploadError('يرجى حفظ مفتاح ImgBB من زر إعداد الصور باللوحة');
+      return;
+    }
+    setIsUploading(true);
+    setUploadError(null);
     try {
       const url = await uploadImageToImgbb(file, apiKey);
       onUpdateCard({ imageUrl: url });
     } catch {
-      // ignore, error handled silently here
+      setUploadError('فشل رفع الصورة عبر ImgBB، تحقق من المفتاح');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleSaveImageUrl = () => {
+    if (imageUrlInput.trim()) {
+      onUpdateCard({ imageUrl: imageUrlInput.trim() });
+      setImageUrlInput('');
+      setShowImageUrlBox(false);
+    }
+  };
+
+  const handleAddSubCard = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (newSubCardTitle.trim()) {
+      onAddSubCard(card.id, newSubCardTitle.trim());
+      setNewSubCardTitle('');
     }
   };
 
   const checklist = card.checklist || [];
-  const doneCount = checklist.filter((i) => i.done).length;
-  const progress = checklist.length ? Math.round((doneCount / checklist.length) * 100) : 0;
+  const doneCheckCount = checklist.filter((i) => i.done).length;
+  const checkProgress = checklist.length
+    ? Math.round((doneCheckCount / checklist.length) * 100)
+    : 0;
 
-  const addCheckItem = () => {
+  const handleAddCheckItem = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!newCheckItem.trim()) return;
     onUpdateCard({
       checklist: [...checklist, { id: uuidv4(), text: newCheckItem.trim(), done: false }],
@@ -376,135 +647,200 @@ function TaskDetailsModal({
     setNewCheckItem('');
   };
 
-  const toggleCheckItem = (id: string) => {
+  const toggleCheckItem = (itemId: string) => {
     onUpdateCard({
-      checklist: checklist.map((i) => (i.id === id ? { ...i, done: !i.done } : i)),
+      checklist: checklist.map((i) => (i.id === itemId ? { ...i, done: !i.done } : i)),
     });
   };
 
-  const removeCheckItem = (id: string) => {
-    onUpdateCard({ checklist: checklist.filter((i) => i.id !== id) });
+  const removeCheckItem = (itemId: string) => {
+    onUpdateCard({
+      checklist: checklist.filter((i) => i.id !== itemId),
+    });
   };
 
+  const subCards = card.subCards || [];
+  const subStats = getSubCardsStats(card);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 sm:p-8" onClick={onClose}>
-      <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-6 py-4">
-          <div className="min-w-0">
-            <p className="text-xs text-gray-500 mb-1">القائمة: {columnTitle}</p>
-            <textarea
-              ref={titleRef}
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-              onBlur={saveTitle}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  saveTitle();
-                  titleRef.current?.blur();
-                }
-                if (e.key === 'Escape') {
-                  setEditTitle(card.title);
-                  titleRef.current?.blur();
-                }
-              }}
-              rows={1}
-              className="w-full text-xl font-bold text-gray-900 resize-none focus:outline-none focus:bg-blue-50 rounded px-1 -mx-1 py-0.5 transition-colors"
-            />
-          </div>
-          <div className="flex items-center gap-1 flex-shrink-0">
-            <button
-              onClick={onDelete}
-              className="p-2 hover:bg-red-50 rounded-lg transition-colors"
-              title="حذف المهمة"
-            >
-              <Trash2 className="w-5 h-5 text-red-500" />
-            </button>
-            <button
-              onClick={onClose}
-              className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-              title="إغلاق"
-            >
-              <X className="w-5 h-5 text-gray-500" />
-            </button>
-          </div>
+    <div className="min-h-screen bg-[#1F1F1F] text-white flex flex-col">
+      {/* Top Bar with Breadcrumbs & Actions */}
+      <header className="sticky top-0 z-40 bg-[#252525] border-b border-[#363636] px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
+        {/* Left: Back button & Breadcrumb path */}
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={onBack}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium text-gray-200 hover:text-white bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] transition-colors flex-shrink-0"
+            title="الرجوع للوحة أو الكارت الأب"
+          >
+            <ArrowRight className="w-4 h-4 rtl:rotate-0" />
+            <span className="hidden sm:inline">رجوع</span>
+          </button>
+
+          <nav className="flex items-center gap-1.5 text-xs sm:text-sm text-gray-400 overflow-x-auto scrollbar-thin py-1">
+            <span className="text-gray-400 hidden sm:inline">{boardTitle}</span>
+            <span className="text-gray-500 hidden sm:inline">/</span>
+            <span className="text-gray-300 font-medium">{columnTitle}</span>
+
+            {path.map((item) => {
+              const isCurrent = item.id === card.id;
+              return (
+                <div key={item.id} className="flex items-center gap-1.5 flex-shrink-0">
+                  <span className="text-gray-500">/</span>
+                  {isCurrent ? (
+                    <span className="font-semibold text-blue-400 max-w-[150px] sm:max-w-[200px] truncate">
+                      {item.title}
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => onOpenCard(item.id)}
+                      className="hover:text-white text-gray-300 transition-colors max-w-[120px] truncate"
+                    >
+                      {item.title}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </nav>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_220px] gap-6 p-6">
-          {/* Main column */}
-          <div className="space-y-6 min-w-0">
-            {/* Image */}
+        {/* Right: Quick State Actions */}
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <button
+            onClick={handleToggleComplete}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all ${
+              card.completed
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30'
+                : 'bg-[#303030] text-gray-200 hover:text-white border border-[#444444] hover:bg-[#3A3A3A]'
+            }`}
+          >
+            <Check className={`w-4 h-4 ${card.completed ? 'text-emerald-400' : 'text-gray-400'}`} />
+            <span>{card.completed ? 'مكتملة بنجاح' : 'تعيين كمكتملة'}</span>
+          </button>
+
+          <button
+            onClick={onDeleteCard}
+            className="p-2 rounded-xl text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 border border-rose-500/30 transition-colors"
+            title="حذف المهمة"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Page Workspace */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8 items-start">
+          {/* Main Content Area */}
+          <div className="space-y-6">
+            {/* Cover Image */}
             {card.imageUrl ? (
-              <div className="relative rounded-xl overflow-hidden bg-gray-100 group/img">
-                <img src={card.imageUrl} alt={card.title} className="w-full max-h-72 object-cover" />
-                <button
-                  onClick={() => onUpdateCard({ imageUrl: undefined })}
-                  className="absolute top-2 left-2 p-1.5 bg-black/50 hover:bg-red-600 rounded-full transition-colors opacity-0 group-hover/img:opacity-100"
-                  title="إزالة الصورة"
-                >
-                  <X className="w-4 h-4 text-white" />
-                </button>
-              </div>
-            ) : (
-              <div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleImageSelected}
+              <div className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A] group max-h-80">
+                <img
+                  src={card.imageUrl}
+                  alt={card.title}
+                  className="w-full h-64 sm:h-80 object-cover"
                 />
                 <button
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={!getImgbbApiKey()}
-                  className="flex items-center gap-2 text-sm text-gray-600 bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                  title={getImgbbApiKey() ? 'رفع صورة عبر ImgBB' : 'أدخل مفتاح ImgBB API أولاً'}
+                  onClick={() => onUpdateCard({ imageUrl: undefined })}
+                  className="absolute top-3 left-3 p-2 bg-black/70 hover:bg-rose-600 text-white rounded-xl backdrop-blur-sm transition-colors"
+                  title="إزالة الصورة"
                 >
-                  <ImagePlus className="w-4 h-4 text-green-600" />
-                  إضافة صورة (ImgBB)
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            )}
+            ) : null}
 
-            {/* Description */}
-            <section>
-              <h3 className="flex items-center gap-2 text-sm font-bold text-gray-700 mb-2">
-                <FileText className="w-4 h-4 text-blue-600" />
-                الوصف
-              </h3>
+            {/* Title Section */}
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 shadow-xl">
+              <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-gray-400">
+                <span className="px-2 py-0.5 rounded-md bg-[#333333] border border-[#444444] text-gray-200">
+                  {columnTitle}
+                </span>
+                {path.length > 1 && (
+                  <span className="text-blue-400 flex items-center gap-1 font-medium">
+                    <FolderTree className="w-3.5 h-3.5" />
+                    كارت فرعي مستوى {path.length}
+                  </span>
+                )}
+                {card.completed && (
+                  <span className="text-emerald-400 flex items-center gap-1 mr-auto font-medium">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    مكتمل
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={!!card.completed}
+                  onChange={handleToggleComplete}
+                  className="mt-2 w-5 h-5 accent-emerald-500 cursor-pointer rounded"
+                />
+                <div className="flex-1">
+                  <input
+                    ref={titleInputRef}
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    onBlur={saveTitle}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        saveTitle();
+                        titleInputRef.current?.blur();
+                      }
+                    }}
+                    placeholder="عنوان المهمة..."
+                    className={`w-full text-xl sm:text-2xl font-bold bg-transparent text-white border-b border-transparent focus:border-blue-500 focus:outline-none transition-colors py-1 ${
+                      card.completed ? 'line-through text-gray-400' : ''
+                    }`}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Description Section */}
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 shadow-xl">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-blue-400" />
+                  الوصف
+                </h3>
+                {!descEditing && (
+                  <button
+                    onClick={() => setDescEditing(true)}
+                    className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 font-medium"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    تعديل
+                  </button>
+                )}
+              </div>
+
               {descEditing ? (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <textarea
                     value={editDesc}
                     onChange={(e) => setEditDesc(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        setEditDesc(card.description || '');
-                        setDescEditing(false);
-                      }
-                    }}
-                    placeholder="أضف وصفاً تفصيلياً للمهمة..."
                     rows={4}
+                    placeholder="أضف وصفاً تفصيلياً لهذه المهمة..."
                     autoFocus
-                    className="w-full p-3 border border-blue-400 rounded-lg text-sm bg-white resize-y focus:outline-none focus:ring-1 focus:ring-blue-500 leading-relaxed"
+                    className="w-full p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 leading-relaxed"
                   />
                   <div className="flex items-center gap-2">
                     <button
                       onClick={saveDesc}
-                      className="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+                      className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors"
                     >
-                      حفظ
+                      حفظ الوصف
                     </button>
                     <button
                       onClick={() => {
                         setEditDesc(card.description || '');
                         setDescEditing(false);
                       }}
-                      className="text-sm text-gray-600 hover:text-gray-800 px-2 py-1.5"
+                      className="px-3 py-2 text-sm text-gray-400 hover:text-white transition-colors"
                     >
                       إلغاء
                     </button>
@@ -513,170 +849,435 @@ function TaskDetailsModal({
               ) : (
                 <div
                   onClick={() => setDescEditing(true)}
-                  className={`min-h-[60px] p-3 rounded-lg text-sm cursor-pointer transition-colors ${
+                  className={`min-h-[70px] p-4 rounded-xl text-sm leading-relaxed cursor-pointer transition-colors ${
                     card.description
-                      ? 'bg-gray-50 hover:bg-gray-100 text-gray-800 whitespace-pre-wrap leading-relaxed'
-                      : 'bg-gray-100 hover:bg-gray-200 text-gray-500'
+                      ? 'bg-[#1C1C1C] text-gray-200 hover:bg-[#222222] border border-[#333333] whitespace-pre-wrap'
+                      : 'bg-[#1C1C1C]/60 text-gray-400 hover:bg-[#202020] hover:text-gray-300 border border-dashed border-[#444444]'
                   }`}
                 >
-                  {card.description || 'انقر لإضافة وصف للمهمة...'}
+                  {card.description || 'انقر هنا لإضافة تفاصيل ووصف لهذه المهمة...'}
                 </div>
               )}
             </section>
 
-            {/* Checklist */}
-            <section>
-              <h3 className="flex items-center gap-2 text-sm font-bold text-gray-700 mb-2">
-                <CheckSquare className="w-4 h-4 text-purple-600" />
-                قائمة التحقق
-                {checklist.length > 0 && (
-                  <span className="mr-auto text-xs font-normal text-gray-500">
-                    {doneCount}/{checklist.length} ({progress}%)
+            {/* ======================================================== */}
+            {/* SUB-CARDS SECTION (كروت داخل كروت داخل كروت) */}
+            {/* ======================================================== */}
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 bg-blue-500/20 rounded-lg text-blue-400 border border-blue-500/30">
+                    <Layers className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-white">
+                      الكروت والمهام الفرعية
+                    </h3>
+                    <p className="text-xs text-gray-400">
+                      يمكنك إنشاء كروت فرعية متداخلة لأي عمق والتنقل بداخلها
+                    </p>
+                  </div>
+                </div>
+
+                {subStats.total > 0 && (
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/40 font-mono">
+                    {subStats.completed}/{subStats.total} مكتمل ({subStats.progress}%)
                   </span>
                 )}
-              </h3>
-              {checklist.length > 0 && (
-                <div className="h-1.5 bg-gray-200 rounded-full mb-3 overflow-hidden">
+              </div>
+
+              {subStats.total > 0 && (
+                <div className="h-1.5 w-full bg-[#1C1C1C] rounded-full overflow-hidden border border-[#333333]">
                   <div
-                    className="h-full bg-purple-500 rounded-full transition-all duration-300"
-                    style={{ width: `${progress}%` }}
+                    className="h-full bg-blue-500 transition-all duration-300 rounded-full"
+                    style={{ width: `${subStats.progress}%` }}
                   />
                 </div>
               )}
+
+              {/* Add Sub-Card Input Form */}
+              <form onSubmit={handleAddSubCard} className="flex gap-2">
+                <input
+                  value={newSubCardTitle}
+                  onChange={(e) => setNewSubCardTitle(e.target.value)}
+                  placeholder="أدخل عنوان كارت فرعي جديد ثم اضغط Enter..."
+                  className="flex-1 p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                />
+                <button
+                  type="submit"
+                  disabled={!newSubCardTitle.trim()}
+                  className="px-4 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 flex-shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة كارت</span>
+                </button>
+              </form>
+
+              {/* Sub-cards list */}
+              {subCards.length === 0 ? (
+                <div className="text-center py-6 px-4 bg-[#1C1C1C]/60 rounded-xl border border-dashed border-[#444444] text-gray-400 text-xs sm:text-sm">
+                  لا توجد كروت فرعية بعد. أضف كارت فرعي لتقسيم هذه المهمة لخطوات أصغر!
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {subCards.map((sub) => {
+                    const nestedStats = getSubCardsStats(sub);
+                    return (
+                      <div
+                        key={sub.id}
+                        className="group flex items-center gap-3 p-3.5 bg-[#333333] hover:bg-[#3B3B3B] border border-[#444444] rounded-xl transition-all"
+                      >
+                        {/* Checkbox to toggle done */}
+                        <input
+                          type="checkbox"
+                          checked={!!sub.completed}
+                          onChange={() => {
+                            const updated = subCards.map((s) =>
+                              s.id === sub.id ? { ...s, completed: !s.completed } : s
+                            );
+                            onUpdateCard({ subCards: updated });
+                          }}
+                          className="w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
+                        />
+
+                        {/* Title and metadata */}
+                        <div
+                          onClick={() => onOpenCard(sub.id)}
+                          className="flex-1 min-w-0 cursor-pointer"
+                        >
+                          <p
+                            className={`text-sm font-semibold transition-colors group-hover:text-blue-300 ${
+                              sub.completed ? 'line-through text-gray-400' : 'text-white'
+                            }`}
+                          >
+                            {sub.title}
+                          </p>
+
+                          <div className="mt-1 flex items-center gap-2 flex-wrap text-xs text-gray-300">
+                            {sub.priority && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[sub.priority].className}`}
+                              >
+                                {PRIORITY_META[sub.priority].label}
+                              </span>
+                            )}
+                            {nestedStats.total > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 bg-blue-500/20 px-1.5 py-0.5 rounded border border-blue-500/30">
+                                <Layers className="w-2.5 h-2.5" />
+                                {nestedStats.total} كروت بالداخل
+                              </span>
+                            )}
+                            {sub.checklist && sub.checklist.length > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[10px] text-purple-300 bg-purple-500/20 px-1.5 py-0.5 rounded border border-purple-500/30">
+                                <CheckSquare className="w-2.5 h-2.5" />
+                                {sub.checklist.filter((i) => i.done).length}/{sub.checklist.length}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Action buttons */}
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          <button
+                            onClick={() => onOpenCard(sub.id)}
+                            className="px-2.5 py-1.5 bg-[#262626] hover:bg-blue-600 text-gray-200 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1 transition-colors border border-[#444444]"
+                            title="فتح صفحة هذا الكارت الفرعي"
+                          >
+                            <span>فتح</span>
+                            <ArrowLeft className="w-3 h-3 rtl:rotate-0" />
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              const updated = subCards.filter((s) => s.id !== sub.id);
+                              onUpdateCard({ subCards: updated });
+                            }}
+                            className="p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-colors"
+                            title="حذف الكارت الفرعي"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Checklist Section */}
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <CheckSquare className="w-4 h-4 text-purple-400" />
+                  قائمة التحقق
+                  {checklist.length > 0 && (
+                    <span className="text-xs font-normal text-gray-400 font-mono">
+                      ({doneCheckCount}/{checklist.length})
+                    </span>
+                  )}
+                </h3>
+
+                {checklist.length > 0 && (
+                  <span className="text-xs font-medium text-purple-300 font-mono">
+                    {checkProgress}%
+                  </span>
+                )}
+              </div>
+
+              {checklist.length > 0 && (
+                <div className="h-1.5 w-full bg-[#1C1C1C] rounded-full overflow-hidden border border-[#333333]">
+                  <div
+                    className="h-full bg-purple-500 transition-all duration-300 rounded-full"
+                    style={{ width: `${checkProgress}%` }}
+                  />
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 {checklist.map((item) => (
-                  <div key={item.id} className="group/item flex items-center gap-2">
+                  <div
+                    key={item.id}
+                    className="group flex items-center gap-2.5 p-2 rounded-xl hover:bg-[#303030] transition-colors"
+                  >
                     <input
                       type="checkbox"
                       checked={item.done}
                       onChange={() => toggleCheckItem(item.id)}
-                      className="w-4 h-4 accent-purple-600 cursor-pointer flex-shrink-0"
+                      className="w-4 h-4 accent-purple-600 cursor-pointer rounded flex-shrink-0"
                     />
                     <span
-                      className={`flex-1 text-sm cursor-pointer ${
-                        item.done ? 'line-through text-gray-400' : 'text-gray-800'
-                      }`}
                       onClick={() => toggleCheckItem(item.id)}
+                      className={`flex-1 text-sm cursor-pointer leading-relaxed ${
+                        item.done ? 'line-through text-gray-400' : 'text-gray-200'
+                      }`}
                     >
                       {item.text}
                     </span>
                     <button
                       onClick={() => removeCheckItem(item.id)}
-                      className="opacity-0 group-hover/item:opacity-100 p-1 hover:bg-red-50 rounded transition-all"
-                      title="حذف العنصر"
+                      className="opacity-0 group-hover:opacity-100 p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
+                      title="حذف"
                     >
-                      <X className="w-3.5 h-3.5 text-gray-400 hover:text-red-500" />
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ))}
               </div>
-              <div className="flex items-center gap-2 mt-2">
+
+              {/* Add checklist item */}
+              <form onSubmit={handleAddCheckItem} className="flex gap-2">
                 <input
                   value={newCheckItem}
                   onChange={(e) => setNewCheckItem(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') addCheckItem();
-                  }}
-                  placeholder="أضف عنصراً جديداً..."
-                  className="flex-1 p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
+                  placeholder="أضف عنصراً جديداً إلى قائمة التحقق..."
+                  className="flex-1 p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:border-purple-500"
                 />
                 <button
-                  onClick={addCheckItem}
+                  type="submit"
                   disabled={!newCheckItem.trim()}
-                  className="p-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-40"
+                  className="p-2.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl transition-colors disabled:opacity-40"
                   title="إضافة"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
-              </div>
+              </form>
             </section>
           </div>
 
-          {/* Sidebar */}
-          <div className="space-y-5">
-            <section>
-              <h3 className="text-xs font-bold text-gray-500 uppercase mb-2">الأولوية</h3>
-              <div className="flex flex-wrap gap-1.5">
-                {(['low', 'medium', 'high'] as const).map((p) => (
-                  <button
-                    key={p}
-                    onClick={() =>
-                      onUpdateCard({ priority: card.priority === p ? undefined : p })
-                    }
-                    className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
-                      card.priority === p
-                        ? PRIORITY_META[p].className + ' ring-2 ring-offset-1 ring-current'
-                        : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                    }`}
-                  >
-                    <Flag className="w-3 h-3" />
-                    {PRIORITY_META[p].label}
-                  </button>
+          {/* Sidebar / Properties Panel */}
+          <aside className="space-y-5">
+            {/* Column & Status Card */}
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                القائمة الحالية
+              </h4>
+              <select
+                value={allColumns.find((c) => c.title === columnTitle)?.id || ''}
+                onChange={(e) => onMoveToColumn(e.target.value)}
+                className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
+              >
+                {allColumns.map((col) => (
+                  <option key={col.id} value={col.id} className="bg-[#262626]">
+                    {col.title}
+                  </option>
                 ))}
-              </div>
-            </section>
+              </select>
+            </div>
 
-            <section>
-              <h3 className="text-xs font-bold text-gray-500 uppercase mb-2">تاريخ الاستحقاق</h3>
+            {/* Priority Selector */}
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                الأولوية
+              </h4>
+              <div className="grid grid-cols-3 gap-2">
+                {(['low', 'medium', 'high'] as const).map((p) => {
+                  const active = card.priority === p;
+                  return (
+                    <button
+                      key={p}
+                      onClick={() => onUpdateCard({ priority: active ? undefined : p })}
+                      className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-xs font-medium border transition-all ${
+                        active
+                          ? `${PRIORITY_META[p].className} ring-2 ring-current ring-offset-2 ring-offset-[#262626]`
+                          : 'bg-[#1C1C1C] text-gray-300 border-[#444444] hover:bg-[#333333] hover:text-white'
+                      }`}
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                      <span>{PRIORITY_META[p].label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Due Date */}
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                تاريخ الاستحقاق
+              </h4>
               <input
                 type="date"
                 value={card.dueDate ? card.dueDate.slice(0, 10) : ''}
                 onChange={(e) =>
-                  onUpdateCard({ dueDate: e.target.value ? new Date(e.target.value).toISOString() : undefined })
+                  onUpdateCard({
+                    dueDate: e.target.value ? new Date(e.target.value).toISOString() : undefined,
+                  })
                 }
                 dir="ltr"
-                className="w-full p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
               />
-              {card.dueDate && (
-                <button
-                  onClick={() => onUpdateCard({ dueDate: undefined })}
-                  className="mt-1.5 text-xs text-red-500 hover:text-red-700"
-                >
-                  إزالة التاريخ
-                </button>
-              )}
-            </section>
 
-            <section>
-              <h3 className="text-xs font-bold text-gray-500 uppercase mb-2">معلومات</h3>
-              <div className="space-y-1.5 text-xs text-gray-500">
-                <p className="flex items-center gap-1.5">
-                  <CalendarDays className="w-3.5 h-3.5" />
-                  أُنشئت في{' '}
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const today = new Date().toISOString();
+                    onUpdateCard({ dueDate: today });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#333333] hover:bg-[#3D3D3D] text-xs text-gray-200 border border-[#444444]"
+                >
+                  اليوم
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const tomorrow = new Date(Date.now() + 86400000).toISOString();
+                    onUpdateCard({ dueDate: tomorrow });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#333333] hover:bg-[#3D3D3D] text-xs text-gray-200 border border-[#444444]"
+                >
+                  غداً
+                </button>
+                {card.dueDate && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateCard({ dueDate: undefined })}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-xs text-rose-300 border border-rose-500/30"
+                  >
+                    إزالة
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Image / Attachment Options */}
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                صورة الغلاف
+              </h4>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleImageUpload}
+              />
+
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploading}
+                className="w-full flex items-center justify-center gap-2 p-2.5 bg-[#1C1C1C] hover:bg-[#333333] border border-[#444444] rounded-xl text-sm text-white transition-colors disabled:opacity-50"
+              >
+                {isUploading ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                ) : (
+                  <ImagePlus className="w-4 h-4 text-emerald-400" />
+                )}
+                <span>رفع صورة (ImgBB)</span>
+              </button>
+
+              <button
+                onClick={() => setShowImageUrlBox(!showImageUrlBox)}
+                className="w-full flex items-center justify-center gap-1.5 text-xs text-gray-400 hover:text-white py-1"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>أو لصق رابط صورة مباشر</span>
+              </button>
+
+              {showImageUrlBox && (
+                <div className="space-y-2 pt-2 border-t border-[#383838]">
+                  <input
+                    value={imageUrlInput}
+                    onChange={(e) => setImageUrlInput(e.target.value)}
+                    placeholder="https://... رابط الصورة"
+                    dir="ltr"
+                    className="w-full p-2 bg-[#1C1C1C] border border-[#444444] rounded-lg text-xs text-white"
+                  />
+                  <button
+                    onClick={handleSaveImageUrl}
+                    className="w-full py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium"
+                  >
+                    تعيين الصورة
+                  </button>
+                </div>
+              )}
+
+              {uploadError && (
+                <p className="text-xs text-rose-400 leading-relaxed">{uploadError}</p>
+              )}
+            </div>
+
+            {/* Metadata Info */}
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-2 text-xs text-gray-400">
+              <div className="flex items-center justify-between">
+                <span>تاريخ الإنشاء</span>
+                <span className="font-mono text-gray-200">
                   {new Date(card.createdAt).toLocaleDateString('ar', {
                     day: 'numeric',
-                    month: 'long',
+                    month: 'short',
                     year: 'numeric',
                   })}
-                </p>
-                <p className="flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5" />
-                  موجودة في قائمة «{columnTitle}»
-                </p>
+                </span>
               </div>
-            </section>
-
-            <button
-              onClick={onClose}
-              className="w-full flex items-center justify-center gap-2 p-2.5 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              العودة إلى اللوحة
-            </button>
-          </div>
+              <div className="flex items-center justify-between">
+                <span>الكروت الفرعية بالداخل</span>
+                <span className="font-mono text-blue-400 font-semibold">{subStats.total}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>حالة المهمة</span>
+                <span className={card.completed ? 'text-emerald-400 font-medium' : 'text-amber-400 font-medium'}>
+                  {card.completed ? 'مكتملة' : 'قيد العمل'}
+                </span>
+              </div>
+            </div>
+          </aside>
         </div>
-      </div>
+      </main>
     </div>
   );
 }
 
-// Sortable Card Component
+// ==========================================
+// KANBAN SORTABLE CARD COMPONENT
+// ==========================================
 function SortableCard({
   card,
   onDelete,
   onMove,
   onUpdateCard,
   onOpenDetails,
+  onAddSubCard,
   columnId,
   boards,
   currentBoardId,
@@ -685,32 +1286,34 @@ function SortableCard({
   onDelete: (cardId: string, columnId: string) => void;
   onMove: (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => void;
   onUpdateCard: (cardId: string, columnId: string, updates: Partial<Card>) => void;
-  onOpenDetails: (cardId: string, columnId: string) => void;
+  onOpenDetails: (cardId: string) => void;
+  onAddSubCard: (parentId: string, title: string) => void;
   columnId: string;
   boards: Board[];
   currentBoardId: string;
 }) {
   const [showMoveModal, setShowMoveModal] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [quickSubTitle, setQuickSubTitle] = useState('');
+  const [showQuickAddSub, setShowQuickAddSub] = useState(false);
 
-  // Distinguish a click (open details) from a drag (dnd-kit activation distance = 8px)
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
+
   const handleCardPointerDown = (e: React.PointerEvent) => {
     pointerDownPos.current = { x: e.clientX, y: e.clientY };
   };
+
   const handleCardClick = (e: React.MouseEvent) => {
     const start = pointerDownPos.current;
     pointerDownPos.current = null;
     if (start) {
       const dx = Math.abs(e.clientX - start.x);
       const dy = Math.abs(e.clientY - start.y);
-      if (dx > 6 || dy > 6) return; // was a drag, not a click
+      if (dx > 6 || dy > 6) return; // drag movement detected
     }
-    onOpenDetails(card.id, columnId);
+    onOpenDetails(card.id);
   };
-  
+
   const {
     attributes,
     listeners,
@@ -726,37 +1329,19 @@ function SortableCard({
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.5 : 1,
+    opacity: isDragging ? 0.35 : 1,
   };
 
-  const handleImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const subCards = card.subCards || [];
+  const subStats = getSubCardsStats(card);
 
-    if (!file.type.startsWith('image/')) {
-      setUploadError('الملف المختار ليس صورة');
-      setTimeout(() => setUploadError(null), 3000);
-      return;
-    }
-
-    const apiKey = getImgbbApiKey();
-    if (!apiKey) {
-      setUploadError('أدخل مفتاح ImgBB API أولاً من زر الإعدادات');
-      setTimeout(() => setUploadError(null), 4000);
-      return;
-    }
-
-    setIsUploading(true);
-    setUploadError(null);
-    try {
-      const url = await uploadImageToImgbb(file, apiKey);
-      onUpdateCard(card.id, columnId, { imageUrl: url });
-    } catch {
-      setUploadError('فشل رفع الصورة، تأكد من صحة المفتاح وحاول مرة أخرى');
-      setTimeout(() => setUploadError(null), 4000);
-    } finally {
-      setIsUploading(false);
+  const handleAddQuickSub = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (quickSubTitle.trim()) {
+      onAddSubCard(card.id, quickSubTitle.trim());
+      setQuickSubTitle('');
+      setShowQuickAddSub(false);
+      setIsExpanded(true);
     }
   };
 
@@ -765,18 +1350,19 @@ function SortableCard({
       <div
         ref={setNodeRef}
         style={style}
-        className="board-card p-3 mb-2.5 group relative cursor-pointer"
+        className="board-card p-3.5 mb-3 group relative cursor-pointer select-none"
         onClick={handleCardClick}
         onPointerDownCapture={handleCardPointerDown}
         {...attributes}
         {...listeners}
       >
+        {/* Cover Image */}
         {card.imageUrl && (
-          <div className="relative mb-2 rounded-lg overflow-hidden bg-gray-100">
+          <div className="relative mb-2.5 rounded-lg overflow-hidden bg-black/40">
             <img
               src={card.imageUrl}
               alt={card.title}
-              className="w-full max-h-40 object-cover rounded-lg"
+              className="w-full max-h-36 object-cover rounded-lg"
               loading="lazy"
             />
             <button
@@ -785,74 +1371,119 @@ function SortableCard({
                 onUpdateCard(card.id, columnId, { imageUrl: undefined });
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-1 left-1 p-1 bg-black/50 hover:bg-red-600 rounded-full transition-colors"
+              className="absolute top-1 left-1 p-1 bg-black/70 hover:bg-rose-600 rounded-full transition-colors text-white"
               title="إزالة الصورة"
             >
-              <X className="w-3 h-3 text-white" />
+              <X className="w-3 h-3" />
             </button>
           </div>
         )}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={handleImageSelected}
-        />
+
         <div className="flex items-start gap-2">
-          <GripVertical className="w-4 h-4 text-gray-400 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
+          <GripVertical className="w-4 h-4 text-gray-500 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
+
+          {/* Quick Checkbox */}
+          <input
+            type="checkbox"
+            checked={!!card.completed}
+            onChange={(e) => {
+              e.stopPropagation();
+              onUpdateCard(card.id, columnId, { completed: !card.completed });
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="mt-0.5 w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
+            title="تعيين كمكتمل"
+          />
+
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-gray-800 leading-relaxed">{card.title}</p>
-            {(card.description || card.priority || card.dueDate) && (
-              <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                {card.priority && (
-                  <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}>
-                    <Flag className="w-2.5 h-2.5" />
-                    {PRIORITY_META[card.priority].label}
+            {/* Main title - High contrast pure white */}
+            <p
+              className={`text-sm font-semibold leading-relaxed transition-colors ${
+                card.completed ? 'line-through text-gray-500' : 'text-white group-hover:text-blue-300'
+              }`}
+            >
+              {card.title}
+            </p>
+
+            {/* Badges / Metadata Strip */}
+            <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+              {card.priority && (
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${PRIORITY_META[card.priority].dot}`} />
+                  {PRIORITY_META[card.priority].label}
+                </span>
+              )}
+
+              {card.dueDate && (() => {
+                const overdue =
+                  new Date(card.dueDate) < new Date(new Date().toDateString()) && !card.completed;
+                return (
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                      overdue
+                        ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                        : 'bg-[#262626] text-gray-300 border-[#444444]'
+                    }`}
+                  >
+                    <CalendarDays className="w-2.5 h-2.5" />
+                    {new Date(card.dueDate).toLocaleDateString('ar', {
+                      day: 'numeric',
+                      month: 'short',
+                    })}
                   </span>
-                )}
-                {card.dueDate && (() => {
-                  const overdue = new Date(card.dueDate) < new Date(new Date().toDateString());
-                  return (
-                    <span className={`inline-flex items-center gap-1 text-[10px] font-medium ${overdue ? 'text-red-600' : 'text-gray-500'}`}>
-                      <CalendarDays className="w-2.5 h-2.5" />
-                      {new Date(card.dueDate).toLocaleDateString('ar', { day: 'numeric', month: 'short' })}
-                    </span>
-                  );
-                })()}
-                {card.description && (
-                  <span title="يحتوي على وصف" className="text-gray-400">
-                    <FileText className="w-3 h-3" />
+                );
+              })()}
+
+              {card.checklist && card.checklist.length > 0 && (() => {
+                const done = card.checklist.filter((i) => i.done).length;
+                return (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-purple-300 bg-purple-500/20 border border-purple-500/40 px-1.5 py-0.5 rounded">
+                    <CheckSquare className="w-2.5 h-2.5" />
+                    {done}/{card.checklist.length}
                   </span>
-                )}
-                {card.checklist && card.checklist.length > 0 && (() => {
-                  const done = card.checklist.filter((i) => i.done).length;
-                  return (
-                    <span className={`inline-flex items-center gap-1 text-[10px] font-medium ${done === card.checklist.length ? 'text-green-600' : 'text-gray-500'}`}>
-                      <CheckSquare className="w-2.5 h-2.5" />
-                      {done}/{card.checklist.length}
-                    </span>
-                  );
-                })()}
-              </div>
-            )}
+                );
+              })()}
+
+              {/* Sub-cards badge with toggle */}
+              {subStats.total > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsExpanded(!isExpanded);
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 text-[10px] font-medium text-blue-300 bg-blue-500/20 border border-blue-500/40 hover:bg-blue-500/30 px-1.5 py-0.5 rounded transition-colors"
+                  title="عرض الكروت الفرعية"
+                >
+                  <Layers className="w-2.5 h-2.5" />
+                  <span>
+                    {subStats.completed}/{subStats.total} كروت فرعية
+                  </span>
+                  {isExpanded ? (
+                    <ChevronDown className="w-2.5 h-2.5" />
+                  ) : (
+                    <ChevronLeft className="w-2.5 h-2.5 rtl:rotate-0" />
+                  )}
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* Quick Action Buttons on Hover */}
           <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                fileInputRef.current?.click();
+                setShowQuickAddSub(!showQuickAddSub);
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              disabled={isUploading}
-              className="p-1 hover:bg-green-100 rounded-md disabled:opacity-60"
-              title="رفع صورة للمهمة عبر ImgBB"
+              className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
+              title="إضافة كارت فرعي بالداخل"
             >
-              {isUploading ? (
-                <Loader2 className="w-3.5 h-3.5 text-green-600 animate-spin" />
-              ) : (
-                <ImagePlus className="w-3.5 h-3.5 text-green-600" />
-              )}
+              <Plus className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={(e) => {
@@ -860,10 +1491,10 @@ function SortableCard({
                 setShowMoveModal(true);
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              className="p-1 hover:bg-blue-100 rounded-md"
-              title="نقل إلى لوحة أخرى"
+              className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
+              title="نقل إلى قائمة أو لوحة أخرى"
             >
-              <Layers className="w-3.5 h-3.5 text-blue-500" />
+              <Layers className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={(e) => {
@@ -871,23 +1502,93 @@ function SortableCard({
                 onDelete(card.id, columnId);
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              className="p-1 hover:bg-red-100 rounded-md"
+              className="p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-md transition-colors"
+              title="حذف"
             >
-              <Trash2 className="w-3.5 h-3.5 text-red-500" />
+              <Trash2 className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
-        <div className="mt-2 flex items-center justify-between">
-          <span className="inline-flex items-center gap-1 text-[11px] text-gray-400">
-            <CalendarDays className="w-3 h-3" />
-            {new Date(card.createdAt).toLocaleDateString('ar', { day: 'numeric', month: 'short' })}
-          </span>
-          <span className="h-1.5 w-1.5 rounded-full bg-blue-500/70" />
-        </div>
-        {uploadError && (
-          <p className="mt-2 text-[11px] text-red-600 leading-relaxed">{uploadError}</p>
+
+        {/* Quick Add Sub-Card Inline Box */}
+        {showQuickAddSub && (
+          <form
+            onSubmit={handleAddQuickSub}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="mt-2.5 pt-2 border-t border-[#444444] flex gap-1.5"
+          >
+            <input
+              value={quickSubTitle}
+              onChange={(e) => setQuickSubTitle(e.target.value)}
+              placeholder="اسم الكارت الفرعي..."
+              autoFocus
+              className="flex-1 p-1.5 bg-[#1C1C1C] border border-[#555555] rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+            />
+            <button
+              type="submit"
+              disabled={!quickSubTitle.trim()}
+              className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium"
+            >
+              إضافة
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowQuickAddSub(false)}
+              className="p-1 hover:bg-[#444444] text-gray-400 rounded-lg text-xs"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </form>
+        )}
+
+        {/* Expanded Nested Sub-Cards Tree inside Kanban Card */}
+        {isExpanded && subCards.length > 0 && (
+          <div
+            className="mt-2.5 pt-2 border-t border-[#444444] space-y-1.5 pr-2 border-r-2 border-blue-500/40"
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {subCards.map((sub) => {
+              const subNestedCount = (sub.subCards || []).length;
+              return (
+                <div
+                  key={sub.id}
+                  onClick={() => onOpenDetails(sub.id)}
+                  className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-[#3D3D3D] cursor-pointer text-xs group/nested"
+                >
+                  <input
+                    type="checkbox"
+                    checked={!!sub.completed}
+                    onChange={(e) => {
+                      e.stopPropagation();
+                      const updated = subCards.map((s) =>
+                        s.id === sub.id ? { ...s, completed: !s.completed } : s
+                      );
+                      onUpdateCard(card.id, columnId, { subCards: updated });
+                    }}
+                    className="w-3.5 h-3.5 accent-emerald-500 cursor-pointer rounded"
+                  />
+                  <span
+                    className={`flex-1 truncate ${
+                      sub.completed ? 'line-through text-gray-400' : 'text-gray-100 font-medium'
+                    }`}
+                  >
+                    {sub.title}
+                  </span>
+                  {subNestedCount > 0 && (
+                    <span className="text-[10px] text-blue-300 bg-blue-500/20 px-1 rounded border border-blue-500/30">
+                      +{subNestedCount}
+                    </span>
+                  )}
+                  <ChevronLeft className="w-3 h-3 text-gray-400 group-hover/nested:text-blue-300 transition-colors" />
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
+
       {showMoveModal && (
         <MoveCardModal
           card={card}
@@ -905,40 +1606,30 @@ function SortableCard({
   );
 }
 
-// Card for DragOverlay
+// Dragging Card Overlay
 function CardOverlay({ card }: { card: Card }) {
   return (
-    <div className="board-card p-3 drag-overlay" style={{ width: '256px' }}>
+    <div className="board-card p-3.5 drag-overlay select-none" style={{ width: '270px' }}>
       {card.imageUrl && (
         <img
           src={card.imageUrl}
           alt={card.title}
-          className="w-full max-h-40 object-cover rounded-lg mb-2"
+          className="w-full max-h-36 object-cover rounded-lg mb-2"
         />
       )}
-      <p className="text-sm text-gray-800">{card.title}</p>
-      {(card.description || card.priority || card.dueDate) && (
-        <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-          {card.priority && (
-            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}>
-              <Flag className="w-2.5 h-2.5" />
-              {PRIORITY_META[card.priority].label}
-            </span>
-          )}
-          {card.dueDate && (
-            <span className="inline-flex items-center gap-1 text-[10px] text-gray-500">
-              <CalendarDays className="w-2.5 h-2.5" />
-              {new Date(card.dueDate).toLocaleDateString('ar', { day: 'numeric', month: 'short' })}
-            </span>
-          )}
-          {card.description && <FileText className="w-3 h-3 text-gray-400" />}
-        </div>
+      <p className="text-sm font-semibold text-white">{card.title}</p>
+      {card.priority && (
+        <span
+          className={`mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}
+        >
+          {PRIORITY_META[card.priority].label}
+        </span>
       )}
     </div>
   );
 }
 
-// Droppable Column
+// Droppable Column Component (Tuned for #1F1F1F)
 function DroppableColumn({
   column,
   onAddCard,
@@ -947,6 +1638,7 @@ function DroppableColumn({
   onUpdateCard,
   onUpdateColumn,
   onOpenCardDetails,
+  onAddSubCard,
   boards,
   currentBoardId,
 }: {
@@ -956,23 +1648,24 @@ function DroppableColumn({
   onMoveCard: (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => void;
   onUpdateCard: (cardId: string, columnId: string, updates: Partial<Card>) => void;
   onUpdateColumn: (columnId: string, updates: Partial<Column>) => void;
-  onOpenCardDetails: (cardId: string, columnId: string) => void;
+  onOpenCardDetails: (cardId: string) => void;
+  onAddSubCard: (parentId: string, title: string) => void;
   boards: Board[];
   currentBoardId: string;
 }) {
   const [isAdding, setIsAdding] = useState(false);
   const [newCardTitle, setNewCardTitle] = useState('');
-  const [isEditingColumnTitle, setIsEditingColumnTitle] = useState(false);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editColumnTitle, setEditColumnTitle] = useState(column.title);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const columnTitleInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (isEditingColumnTitle && columnTitleInputRef.current) {
+    if (isEditingTitle && columnTitleInputRef.current) {
       columnTitleInputRef.current.focus();
       columnTitleInputRef.current.select();
     }
-  }, [isEditingColumnTitle]);
+  }, [isEditingTitle]);
 
   useEffect(() => {
     setEditColumnTitle(column.title);
@@ -982,7 +1675,7 @@ function DroppableColumn({
     if (editColumnTitle.trim()) {
       onUpdateColumn(column.id, { title: editColumnTitle.trim() });
     }
-    setIsEditingColumnTitle(false);
+    setIsEditingTitle(false);
   };
 
   const { setNodeRef, isOver } = useDroppable({
@@ -1006,8 +1699,9 @@ function DroppableColumn({
 
   return (
     <div className="column-container">
-      <div className="p-3 pb-2 flex items-center justify-between gap-2 border-b border-white/10">
-        {isEditingColumnTitle ? (
+      {/* Column Header */}
+      <div className="p-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[#363636]">
+        {isEditingTitle ? (
           <input
             ref={columnTitleInputRef}
             value={editColumnTitle}
@@ -1017,29 +1711,31 @@ function DroppableColumn({
               if (e.key === 'Enter') handleSaveColumnTitle();
               if (e.key === 'Escape') {
                 setEditColumnTitle(column.title);
-                setIsEditingColumnTitle(false);
+                setIsEditingTitle(false);
               }
             }}
-            className="flex-1 bg-white/20 text-white px-2 py-0.5 rounded text-sm font-bold focus:outline-none focus:ring-2 focus:ring-white/50"
+            className="flex-1 bg-[#1C1C1C] text-white px-2 py-1 rounded-lg text-sm font-bold border border-blue-500 focus:outline-none"
           />
         ) : (
           <h3
-            onClick={() => setIsEditingColumnTitle(true)}
-            className="font-bold text-sm text-white cursor-pointer hover:bg-white/10 px-1 -mx-1 rounded transition-colors truncate"
+            onClick={() => setIsEditingTitle(true)}
+            className="font-bold text-sm text-white cursor-pointer hover:text-blue-300 px-1 -mx-1 rounded transition-colors truncate"
             title="انقر لتعديل اسم القائمة"
           >
             {column.title}
           </h3>
         )}
-        <span className="text-xs text-white/70 bg-white/10 px-2 py-0.5 rounded-full font-medium">
+
+        <span className="text-xs text-gray-300 bg-[#333333] border border-[#444444] px-2.5 py-0.5 rounded-full font-mono font-medium">
           {column.cards.length}
         </span>
       </div>
-      
+
+      {/* Cards container */}
       <div
         ref={setNodeRef}
-        className={`flex-1 overflow-y-auto px-3 pb-2 pt-2 scrollbar-thin ${
-          isOver ? 'bg-blue-500/15 rounded-lg' : ''
+        className={`flex-1 overflow-y-auto px-3 pb-2 pt-2.5 scrollbar-thin transition-colors ${
+          isOver ? 'bg-blue-500/10 rounded-xl' : ''
         }`}
       >
         <SortableContext
@@ -1055,6 +1751,7 @@ function DroppableColumn({
               onMove={onMoveCard}
               onUpdateCard={onUpdateCard}
               onOpenDetails={onOpenCardDetails}
+              onAddSubCard={onAddSubCard}
               boards={boards}
               currentBoardId={currentBoardId}
             />
@@ -1062,11 +1759,12 @@ function DroppableColumn({
         </SortableContext>
       </div>
 
-      <div className="p-3">
+      {/* Add Card Footer */}
+      <div className="p-3 pt-1 border-t border-[#333333]">
         {isAdding ? (
           <div className="space-y-2">
             <textarea
-              ref={inputRef as any}
+              ref={inputRef}
               value={newCardTitle}
               onChange={(e) => setNewCardTitle(e.target.value)}
               onKeyDown={(e) => {
@@ -1080,34 +1778,34 @@ function DroppableColumn({
                 }
               }}
               placeholder="أدخل عنوان المهمة..."
-              className="w-full p-2 border border-white/15 rounded-lg text-sm resize-none bg-[#2a2a2a] text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
               rows={2}
+              className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 leading-relaxed resize-none"
             />
             <div className="flex items-center gap-2">
               <button
                 onClick={handleAddCard}
-                className="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+                className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors"
               >
-                إضافة
+                إضافة المهمة
               </button>
               <button
                 onClick={() => {
                   setIsAdding(false);
                   setNewCardTitle('');
                 }}
-                className="p-1.5 hover:bg-gray-200 rounded-lg transition-colors"
+                className="p-1.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
               >
-                <X className="w-4 h-4 text-gray-600" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
         ) : (
           <button
             onClick={() => setIsAdding(true)}
-            className="w-full flex items-center gap-2 p-2 text-sm text-gray-600 hover:bg-gray-200 rounded-lg transition-colors"
+            className="w-full flex items-center gap-2 p-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-[#333333] rounded-xl transition-colors"
           >
-            <Plus className="w-4 h-4" />
-            <span>إضافة مهمة</span>
+            <Plus className="w-4 h-4 text-blue-400" />
+            <span>إضافة مهمة جديدة</span>
           </button>
         )}
       </div>
@@ -1115,28 +1813,30 @@ function DroppableColumn({
   );
 }
 
-// Board View Component
+// ==========================================
+// KANBAN BOARD VIEW (Tuned for #1F1F1F)
+// ==========================================
 function BoardView({
   board,
   boards,
   onUpdateBoard,
   onUpdateBoards,
+  onOpenCardPage,
   onBack,
 }: {
   board: Board;
   boards: Board[];
   onUpdateBoard: (board: Board) => void;
   onUpdateBoards: (boards: Board[]) => void;
+  onOpenCardPage: (cardId: string) => void;
   onBack: () => void;
 }) {
   const [activeCard, setActiveCard] = useState<Card | null>(null);
-  const [activeColumn, setActiveColumn] = useState<string | null>(null);
   const [isAddingColumn, setIsAddingColumn] = useState(false);
   const [newColumnTitle, setNewColumnTitle] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState(board.title);
   const [showImgbbSettings, setShowImgbbSettings] = useState(false);
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const sensors = useSensors(
@@ -1154,12 +1854,21 @@ function BoardView({
     }
   }, [isEditingTitle]);
 
+  const findTopCard = (cardId: string): { card: Card; columnId: string } | null => {
+    for (const column of board.columns) {
+      const card = column.cards.find((c) => c.id === cardId);
+      if (card) {
+        return { card, columnId: column.id };
+      }
+    }
+    return null;
+  };
+
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event;
-    const card = findCard(active.id as string);
-    if (card) {
-      setActiveCard(card.card);
-      setActiveColumn(card.columnId);
+    const cardInfo = findTopCard(active.id as string);
+    if (cardInfo) {
+      setActiveCard(cardInfo.card);
     }
   };
 
@@ -1170,14 +1879,12 @@ function BoardView({
     const activeId = active.id as string;
     const overId = over.id as string;
 
-    // Find source and destination columns
-    const activeCardInfo = findCard(activeId);
+    const activeCardInfo = findTopCard(activeId);
     if (!activeCardInfo) return;
 
     // Check if dropping over a column
     const overColumn = board.columns.find((col) => col.id === overId);
     if (overColumn && overColumn.id !== activeCardInfo.columnId) {
-      // Move card to new column
       const newColumns = board.columns.map((col) => {
         if (col.id === activeCardInfo.columnId) {
           return {
@@ -1197,10 +1904,9 @@ function BoardView({
       return;
     }
 
-    // Check if dropping over another card
-    const overCardInfo = findCard(overId);
+    // Check if dropping over another card in different column
+    const overCardInfo = findTopCard(overId);
     if (overCardInfo && overCardInfo.columnId !== activeCardInfo.columnId) {
-      // Move card to new column at the position of the over card
       const newColumns = board.columns.map((col) => {
         if (col.id === activeCardInfo.columnId) {
           return {
@@ -1223,7 +1929,6 @@ function BoardView({
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveCard(null);
-    setActiveColumn(null);
 
     if (!over) return;
 
@@ -1232,8 +1937,8 @@ function BoardView({
 
     if (activeId === overId) return;
 
-    const activeCardInfo = findCard(activeId);
-    const overCardInfo = findCard(overId);
+    const activeCardInfo = findTopCard(activeId);
+    const overCardInfo = findTopCard(overId);
 
     if (!activeCardInfo) return;
 
@@ -1252,25 +1957,11 @@ function BoardView({
     }
   };
 
-  const findCard = (cardId: string): { card: Card; columnId: string } | null => {
-    for (const column of board.columns) {
-      const card = column.cards.find((c) => c.id === cardId);
-      if (card) {
-        return { card, columnId: column.id };
-      }
-    }
-    return null;
-  };
-
-  const selectedCardInfo = selectedCardId ? findCard(selectedCardId) : null;
-  const selectedColumnTitle = selectedCardInfo
-    ? board.columns.find((c) => c.id === selectedCardInfo.columnId)?.title || ''
-    : '';
-
   const handleAddCard = (columnId: string, title: string) => {
     const newCard: Card = {
       id: uuidv4(),
       title,
+      subCards: [],
       createdAt: new Date().toISOString(),
     };
     const newColumns = board.columns.map((col) =>
@@ -1279,26 +1970,33 @@ function BoardView({
     onUpdateBoard({ ...board, columns: newColumns });
   };
 
-  const handleDeleteCard = (cardId: string, columnId: string) => {
-    const newColumns = board.columns.map((col) =>
-      col.id === columnId
-        ? { ...col, cards: col.cards.filter((c) => c.id !== cardId) }
-        : col
-    );
+  const handleDeleteCard = (cardId: string) => {
+    const newColumns = board.columns.map((col) => ({
+      ...col,
+      cards: deleteCardFromCards(col.cards, cardId),
+    }));
     onUpdateBoard({ ...board, columns: newColumns });
   };
 
-  const handleUpdateCard = (cardId: string, columnId: string, updates: Partial<Card>) => {
-    const newColumns = board.columns.map((col) =>
-      col.id === columnId
-        ? {
-            ...col,
-            cards: col.cards.map((c) =>
-              c.id === cardId ? { ...c, ...updates } : c
-            ),
-          }
-        : col
-    );
+  const handleUpdateCard = (cardId: string, _colId: string, updates: Partial<Card>) => {
+    const newColumns = board.columns.map((col) => ({
+      ...col,
+      cards: updateCardInCards(col.cards, cardId, updates),
+    }));
+    onUpdateBoard({ ...board, columns: newColumns });
+  };
+
+  const handleAddSubCard = (parentId: string, title: string) => {
+    const newSub: Card = {
+      id: uuidv4(),
+      title,
+      subCards: [],
+      createdAt: new Date().toISOString(),
+    };
+    const newColumns = board.columns.map((col) => ({
+      ...col,
+      cards: addSubCardToCards(col.cards, parentId, newSub),
+    }));
     onUpdateBoard({ ...board, columns: newColumns });
   };
 
@@ -1309,45 +2007,49 @@ function BoardView({
     onUpdateBoard({ ...board, columns: newColumns });
   };
 
-  const handleMoveCard = (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => {
-    // Find the card to move
-    const cardInfo = findCard(cardId);
-    if (!cardInfo) return;
+  const handleMoveCard = (
+    cardId: string,
+    currentColId: string,
+    targetBoardId: string,
+    targetColumnId: string
+  ) => {
+    const location = findCardInBoard(board, cardId);
+    if (!location) return;
 
     if (targetBoardId === board.id) {
       // Moving within the same board
       const newColumns = board.columns.map((col) => {
-        if (col.id === columnId) {
-          return { ...col, cards: col.cards.filter((c) => c.id !== cardId) };
+        if (col.id === currentColId) {
+          return {
+            ...col,
+            cards: deleteCardFromCards(col.cards, cardId),
+          };
         }
         if (col.id === targetColumnId) {
-          return { ...col, cards: [...col.cards, cardInfo.card] };
+          return { ...col, cards: [...col.cards, location.card] };
         }
         return col;
       });
       onUpdateBoard({ ...board, columns: newColumns });
     } else {
-      // Moving to a different board
+      // Moving to another board
       const targetBoard = boards.find((b) => b.id === targetBoardId);
       if (!targetBoard) return;
 
-      // Remove card from current board
       const newCurrentColumns = board.columns.map((col) =>
-        col.id === columnId
-          ? { ...col, cards: col.cards.filter((c) => c.id !== cardId) }
+        col.id === currentColId
+          ? { ...col, cards: deleteCardFromCards(col.cards, cardId) }
           : col
       );
       const updatedCurrentBoard = { ...board, columns: newCurrentColumns };
 
-      // Add card to target board
       const newTargetColumns = targetBoard.columns.map((col) =>
         col.id === targetColumnId
-          ? { ...col, cards: [...col.cards, cardInfo.card] }
+          ? { ...col, cards: [...col.cards, location.card] }
           : col
       );
       const updatedTargetBoard = { ...targetBoard, columns: newTargetColumns };
 
-      // Update both boards
       const newBoards = boards.map((b) => {
         if (b.id === board.id) return updatedCurrentBoard;
         if (b.id === targetBoardId) return updatedTargetBoard;
@@ -1384,16 +2086,18 @@ function BoardView({
   };
 
   return (
-    <div className="h-screen flex flex-col trello-board-bg">
-      {/* Header */}
-      <div className="bg-black/20 backdrop-blur-sm px-4 py-3 flex items-center gap-4">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-2 text-white/90 hover:text-white transition-colors"
-        >
-          <Home className="w-5 h-5" />
-        </button>
-        <div className="flex items-center gap-2">
+    <div className="h-screen flex flex-col trello-board-bg overflow-hidden text-white">
+      {/* Top Header */}
+      <div className="bg-[#242424] border-b border-[#333333] px-5 py-3.5 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onBack}
+            className="flex items-center gap-2 p-2 rounded-xl text-gray-300 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] transition-colors"
+            title="العودة للصفحة الرئيسية"
+          >
+            <Home className="w-4 h-4" />
+          </button>
+
           {isEditingTitle ? (
             <input
               ref={titleInputRef}
@@ -1407,29 +2111,33 @@ function BoardView({
                   setIsEditingTitle(false);
                 }
               }}
-              className="bg-white/20 text-white px-3 py-1 rounded text-lg font-bold focus:outline-none focus:ring-2 focus:ring-white/50"
+              className="bg-[#1C1C1C] text-white px-3 py-1 rounded-xl text-lg font-bold border border-blue-500 focus:outline-none"
             />
           ) : (
             <h1
-              className="text-white text-lg font-bold cursor-pointer hover:bg-white/10 px-3 py-1 rounded transition-colors"
+              className="text-white text-lg font-bold cursor-pointer hover:text-blue-300 px-2 py-1 rounded-lg transition-colors truncate"
               onClick={() => setIsEditingTitle(true)}
+              title="انقر لتعديل اسم اللوحة"
             >
               {board.title}
             </h1>
           )}
         </div>
-        <button
-          onClick={() => setShowImgbbSettings(true)}
-          className="mr-auto flex items-center gap-2 text-white/80 hover:text-white bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg text-sm transition-colors"
-          title="إعداد مفتاح ImgBB لرفع الصور"
-        >
-          <ImagePlus className="w-4 h-4" />
-          <span>صور المهام (ImgBB)</span>
-        </button>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowImgbbSettings(true)}
+            className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3.5 py-1.5 rounded-xl transition-colors"
+            title="إعداد مفتاح ImgBB لرفع الصور"
+          >
+            <ImagePlus className="w-4 h-4 text-blue-400" />
+            <span className="hidden sm:inline">إعداد ImgBB</span>
+          </button>
+        </div>
       </div>
 
-      {/* Board Content */}
-      <div className="flex-1 overflow-x-auto p-4">
+      {/* Board Columns Area */}
+      <div className="flex-1 overflow-x-auto p-4 sm:p-6">
         <DndContext
           sensors={sensors}
           collisionDetection={closestCorners}
@@ -1439,14 +2147,14 @@ function BoardView({
         >
           <div className="flex gap-4 h-full items-start">
             {board.columns.map((column) => (
-              <div key={column.id} className="relative">
-                <div className="absolute top-1 right-1 z-10">
+              <div key={column.id} className="relative group/col">
+                <div className="absolute top-2.5 left-2.5 z-10 opacity-0 group-hover/col:opacity-100 transition-opacity">
                   <button
                     onClick={() => handleDeleteColumn(column.id)}
-                    className="opacity-0 hover:opacity-100 p-1 hover:bg-red-100 rounded transition-all group/btn"
+                    className="p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-colors"
                     title="حذف القائمة"
                   >
-                    <Trash2 className="w-3.5 h-3.5 text-gray-400 group-hover/btn:text-red-500" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
                 <DroppableColumn
@@ -1456,17 +2164,18 @@ function BoardView({
                   onMoveCard={handleMoveCard}
                   onUpdateCard={handleUpdateCard}
                   onUpdateColumn={handleUpdateColumn}
-                  onOpenCardDetails={(cardId) => setSelectedCardId(cardId)}
+                  onOpenCardDetails={onOpenCardPage}
+                  onAddSubCard={handleAddSubCard}
                   boards={boards}
                   currentBoardId={board.id}
                 />
               </div>
             ))}
 
-            {/* Add Column */}
-            <div className="min-w-[272px] max-w-[272px]">
+            {/* Add Column Box */}
+            <div className="min-w-[290px] max-w-[290px]">
               {isAddingColumn ? (
-                <div className="bg-gray-100 rounded-xl p-3 space-y-2">
+                <div className="bg-[#262626] border border-[#383838] rounded-2xl p-3.5 space-y-2.5 shadow-xl">
                   <input
                     value={newColumnTitle}
                     onChange={(e) => setNewColumnTitle(e.target.value)}
@@ -1478,13 +2187,13 @@ function BoardView({
                       }
                     }}
                     placeholder="أدخل عنوان القائمة..."
-                    className="w-full p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                    className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                     autoFocus
                   />
                   <div className="flex items-center gap-2">
                     <button
                       onClick={handleAddColumn}
-                      className="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+                      className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-medium transition-colors"
                     >
                       إضافة قائمة
                     </button>
@@ -1493,19 +2202,19 @@ function BoardView({
                         setIsAddingColumn(false);
                         setNewColumnTitle('');
                       }}
-                      className="p-1.5 hover:bg-gray-200 rounded-lg transition-colors"
+                      className="p-2 hover:bg-[#333333] text-gray-400 hover:text-white rounded-xl transition-colors"
                     >
-                      <X className="w-4 h-4 text-gray-600" />
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
               ) : (
                 <button
                   onClick={() => setIsAddingColumn(true)}
-                  className="w-full flex items-center gap-2 p-3 bg-white/20 hover:bg-white/30 backdrop-blur-sm text-white rounded-xl transition-colors"
+                  className="w-full flex items-center justify-center gap-2 p-3.5 bg-[#262626] hover:bg-[#2C2C2C] border border-dashed border-[#444444] hover:border-blue-500/60 text-gray-200 hover:text-white rounded-2xl transition-all"
                 >
-                  <Plus className="w-5 h-5" />
-                  <span className="font-medium">إضافة قائمة جديدة</span>
+                  <Plus className="w-4 h-4 text-blue-400" />
+                  <span className="font-medium text-sm">إضافة قائمة جديدة</span>
                 </button>
               )}
             </div>
@@ -1520,74 +2229,13 @@ function BoardView({
       {showImgbbSettings && (
         <ImgbbSettingsModal onClose={() => setShowImgbbSettings(false)} />
       )}
-
-      {selectedCardInfo && (
-        <TaskDetailsModal
-          card={selectedCardInfo.card}
-          columnTitle={selectedColumnTitle}
-          onUpdateCard={(updates) =>
-            handleUpdateCard(selectedCardInfo.card.id, selectedCardInfo.columnId, updates)
-          }
-          onDelete={() => {
-            handleDeleteCard(selectedCardInfo.card.id, selectedCardInfo.columnId);
-            setSelectedCardId(null);
-          }}
-          onClose={() => setSelectedCardId(null)}
-        />
-      )}
     </div>
   );
 }
 
-// Board Card for Home Screen
-function BoardCard({
-  board,
-  onClick,
-  onDelete,
-}: {
-  board: Board;
-  onClick: () => void;
-  onDelete: () => void;
-}) {
-  const totalCards = board.columns.reduce((acc, col) => acc + col.cards.length, 0);
-  const colors = [
-    'from-blue-500 to-purple-600',
-    'from-green-400 to-teal-600',
-    'from-orange-400 to-red-500',
-    'from-pink-400 to-purple-600',
-    'from-cyan-400 to-blue-600',
-    'from-yellow-400 to-orange-500',
-  ];
-  const colorIndex = board.id.charCodeAt(0) % colors.length;
-
-  return (
-    <div
-      onClick={onClick}
-      className={`bg-gradient-to-br ${colors[colorIndex]} rounded-xl p-5 cursor-pointer hover:scale-105 transition-all duration-200 shadow-lg hover:shadow-xl relative group`}
-    >
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          onDelete();
-        }}
-        className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 p-1.5 bg-black/20 hover:bg-black/40 rounded-full transition-all"
-      >
-        <Trash2 className="w-4 h-4 text-white" />
-      </button>
-      <div className="flex items-center gap-2 mb-3">
-        <Layers className="w-5 h-5 text-white/80" />
-        <h3 className="text-white font-bold text-lg truncate">{board.title}</h3>
-      </div>
-      <div className="flex items-center gap-3 text-white/70 text-sm">
-        <span>{board.columns.length} قوائم</span>
-        <span>•</span>
-        <span>{totalCards} مهام</span>
-      </div>
-    </div>
-  );
-}
-
-// Home Screen
+// ==========================================
+// HOME SCREEN (Tuned for #1F1F1F)
+// ==========================================
 function HomeScreen({
   boards,
   onSelectBoard,
@@ -1618,36 +2266,34 @@ function HomeScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#222222]">
+    <div className="min-h-screen bg-[#1F1F1F] text-white">
       {/* Header */}
-      <header className="bg-[#2d2d2d] shadow-sm border-b border-[#3a3a3a]">
-        <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+      <header className="bg-[#242424] border-b border-[#333333]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="bg-blue-600 p-2 rounded-lg">
-              <BoardIcon className="w-6 h-6 text-white" />
+            <div className="bg-blue-600 p-2.5 rounded-xl shadow-lg shadow-blue-600/30 text-white">
+              <BoardIcon className="w-5 h-5" />
             </div>
-            <h1 className="text-2xl font-bold text-white">TaskFlow</h1>
+            <div>
+              <h1 className="text-xl font-bold text-white tracking-tight">TaskFlow</h1>
+              <p className="text-xs text-gray-400">إدارة المهام والكروت المتداخلة بالدارك مود</p>
+            </div>
           </div>
           <button
             onClick={() => setIsCreating(true)}
-            className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors flex items-center gap-2"
+            className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors flex items-center gap-2 shadow-lg shadow-blue-600/30"
           >
             <Plus className="w-4 h-4" />
-            لوحة جديدة
+            <span>لوحة جديدة</span>
           </button>
         </div>
       </header>
 
-      {/* Content */}
-      <main className="max-w-7xl mx-auto px-4 py-8">
-        <div className="mb-6">
-          <h2 className="text-xl font-semibold text-white mb-1">لوحات العمل</h2>
-          <p className="text-gray-400 text-sm">إدارة مشاريعك ومهامك بسهولة</p>
-        </div>
-
-        {/* Create Board Form */}
+      {/* Main Content */}
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+        {/* Create Board Inline */}
         {isCreating && (
-          <div className="mb-6 bg-[#2d2d2d] rounded-xl p-4 shadow-sm border border-[#3a3a3a]">
+          <div className="mb-8 bg-[#262626] rounded-2xl p-4 sm:p-5 border border-[#383838] shadow-2xl">
             <div className="flex items-center gap-3">
               <input
                 ref={inputRef}
@@ -1660,12 +2306,13 @@ function HomeScreen({
                     setNewBoardTitle('');
                   }
                 }}
-                placeholder="أدخل اسم اللوحة..."
-                className="flex-1 p-3 border border-[#3a3a3a] rounded-lg text-sm bg-[#1a1a1a] text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                placeholder="أدخل اسم لوحة العمل الجديدة..."
+                className="flex-1 p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
               />
               <button
                 onClick={handleCreate}
-                className="bg-blue-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-blue-700 transition-colors"
+                disabled={!newBoardTitle.trim()}
+                className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-3 rounded-xl text-sm font-medium transition-colors disabled:opacity-40"
               >
                 إنشاء
               </button>
@@ -1674,37 +2321,69 @@ function HomeScreen({
                   setIsCreating(false);
                   setNewBoardTitle('');
                 }}
-                className="p-2 hover:bg-[#3a3a3a] rounded-lg transition-colors"
+                className="p-2.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
               >
-                <X className="w-5 h-5 text-gray-400" />
+                <X className="w-5 h-5" />
               </button>
             </div>
           </div>
         )}
 
         {/* Boards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {boards.map((board) => (
-            <BoardCard
-              key={board.id}
-              board={board}
-              onClick={() => onSelectBoard(board.id)}
-              onDelete={() => onDeleteBoard(board.id)}
-            />
-          ))}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {boards.map((b) => {
+            const totalCards = b.columns.reduce((acc, col) => acc + col.cards.length, 0);
+            return (
+              <div
+                key={b.id}
+                onClick={() => onSelectBoard(b.id)}
+                className="group relative bg-[#262626] hover:bg-[#2C2C2C] border border-[#383838] hover:border-blue-500/50 rounded-2xl p-5 cursor-pointer transition-all duration-200 shadow-xl hover:-translate-y-1 hover:shadow-2xl"
+              >
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteBoard(b.id);
+                  }}
+                  className="absolute top-3 left-3 opacity-0 group-hover:opacity-100 p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
+                  title="حذف اللوحة"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+
+                <div className="flex items-center gap-2.5 mb-4">
+                  <div className="w-3 h-3 rounded-full bg-blue-500" />
+                  <h3 className="text-lg font-bold text-white group-hover:text-blue-300 transition-colors truncate">
+                    {b.title}
+                  </h3>
+                </div>
+
+                <div className="flex items-center gap-4 text-xs text-gray-400 border-t border-[#333333] pt-3">
+                  <span className="flex items-center gap-1.5 text-gray-300">
+                    <Layers className="w-3.5 h-3.5 text-blue-400" />
+                    {b.columns.length} قوائم
+                  </span>
+                  <span>·</span>
+                  <span className="flex items-center gap-1.5 text-gray-300">
+                    <CheckSquare className="w-3.5 h-3.5 text-purple-400" />
+                    {totalCards} مهام رئيسية
+                  </span>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {boards.length === 0 && !isCreating && (
-          <div className="text-center py-16">
-            <BoardIcon className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-            <h3 className="text-xl font-medium text-gray-300 mb-2">لا توجد لوحات بعد</h3>
-            <p className="text-gray-500 mb-4">أنشئ لوحة جديدة لبدء إدارة مهامك</p>
+          <div className="text-center py-16 bg-[#262626]/60 border border-dashed border-[#444444] rounded-2xl">
+            <BoardIcon className="w-12 h-12 text-gray-500 mx-auto mb-3" />
+            <h3 className="text-lg font-bold text-white mb-1">لا توجد لوحات عمل بعد</h3>
+            <p className="text-sm text-gray-400 mb-4">أنشئ لوحة جديدة لبدء تنظيم مهامك</p>
             <button
               onClick={() => setIsCreating(true)}
-              className="bg-blue-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-blue-700 transition-colors inline-flex items-center gap-2"
+              className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
             >
-              <Plus className="w-5 h-5" />
-              إنشاء لوحة
+              <Plus className="w-4 h-4" />
+              <span>إنشاء لوحة أولى</span>
             </button>
           </div>
         )}
@@ -1713,12 +2392,16 @@ function HomeScreen({
   );
 }
 
-// Main App
+// ==========================================
+// MAIN APP ROOT
+// ==========================================
 export default function App() {
   const [boards, setBoards] = useState<Board[]>(createInitialData);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
+  // Navigation stack for task details: path of card IDs from root to current opened card
+  const [activeCardPath, setActiveCardPath] = useState<string[]>([]);
 
-  // Save to localStorage
+  // Persist to localStorage
   useEffect(() => {
     localStorage.setItem('trello-boards', JSON.stringify(boards));
   }, [boards]);
@@ -1727,16 +2410,22 @@ export default function App() {
     const newBoard: Board = {
       id: uuidv4(),
       title,
-      columns: [],
+      columns: [
+        { id: uuidv4(), title: 'قائمة المهام', cards: [] },
+        { id: uuidv4(), title: 'قيد التنفيذ', cards: [] },
+        { id: uuidv4(), title: 'مكتمل', cards: [] },
+      ],
       createdAt: new Date().toISOString(),
     };
     setBoards([...boards, newBoard]);
+    setActiveBoardId(newBoard.id);
   };
 
   const handleDeleteBoard = (boardId: string) => {
     setBoards(boards.filter((b) => b.id !== boardId));
     if (activeBoardId === boardId) {
       setActiveBoardId(null);
+      setActiveCardPath([]);
     }
   };
 
@@ -1746,6 +2435,91 @@ export default function App() {
 
   const activeBoard = boards.find((b) => b.id === activeBoardId);
 
+  // If a card is open in the dedicated page:
+  if (activeBoard && activeCardPath.length > 0) {
+    const currentCardId = activeCardPath[activeCardPath.length - 1];
+    const loc = findCardInBoard(activeBoard, currentCardId);
+
+    if (loc) {
+      const allColumnsList = activeBoard.columns.map((c) => ({ id: c.id, title: c.title }));
+
+      return (
+        <TaskDetailsPage
+          card={loc.card}
+          boardTitle={activeBoard.title}
+          columnTitle={loc.columnTitle}
+          path={loc.path}
+          onUpdateCard={(updates) => {
+            const updatedColumns = activeBoard.columns.map((col) => ({
+              ...col,
+              cards: updateCardInCards(col.cards, loc.card.id, updates),
+            }));
+            handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+          }}
+          onAddSubCard={(parentId, title) => {
+            const newSub: Card = {
+              id: uuidv4(),
+              title,
+              subCards: [],
+              createdAt: new Date().toISOString(),
+            };
+            const updatedColumns = activeBoard.columns.map((col) => ({
+              ...col,
+              cards: addSubCardToCards(col.cards, parentId, newSub),
+            }));
+            handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+          }}
+          onDeleteCard={() => {
+            const updatedColumns = activeBoard.columns.map((col) => ({
+              ...col,
+              cards: deleteCardFromCards(col.cards, loc.card.id),
+            }));
+            handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+            // Go back in navigation stack
+            setActiveCardPath((prev) => prev.slice(0, -1));
+          }}
+          onOpenCard={(cardId) => {
+            // Find path to this card
+            const targetLoc = findCardInBoard(activeBoard, cardId);
+            if (targetLoc) {
+              setActiveCardPath(targetLoc.path.map((c) => c.id));
+            } else {
+              setActiveCardPath((prev) => [...prev, cardId]);
+            }
+          }}
+          onBack={() => {
+            setActiveCardPath((prev) => prev.slice(0, -1));
+          }}
+          allColumns={allColumnsList}
+          onMoveToColumn={(targetColumnId) => {
+            if (targetColumnId === loc.columnId) return;
+            // Remove from current column, add to target column
+            const updatedColumns = activeBoard.columns.map((col) => {
+              if (col.id === loc.columnId) {
+                return {
+                  ...col,
+                  cards: deleteCardFromCards(col.cards, loc.card.id),
+                };
+              }
+              if (col.id === targetColumnId) {
+                return {
+                  ...col,
+                  cards: [...col.cards, loc.card],
+                };
+              }
+              return col;
+            });
+            handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+          }}
+        />
+      );
+    } else {
+      // If card was not found, reset navigation stack
+      setActiveCardPath([]);
+    }
+  }
+
+  // If a board is selected:
   if (activeBoard) {
     return (
       <BoardView
@@ -1753,15 +2527,25 @@ export default function App() {
         boards={boards}
         onUpdateBoard={handleUpdateBoard}
         onUpdateBoards={setBoards}
-        onBack={() => setActiveBoardId(null)}
+        onOpenCardPage={(cardId) => {
+          setActiveCardPath([cardId]);
+        }}
+        onBack={() => {
+          setActiveBoardId(null);
+          setActiveCardPath([]);
+        }}
       />
     );
   }
 
+  // Home Screen
   return (
     <HomeScreen
       boards={boards}
-      onSelectBoard={setActiveBoardId}
+      onSelectBoard={(id) => {
+        setActiveBoardId(id);
+        setActiveCardPath([]);
+      }}
       onCreateBoard={handleCreateBoard}
       onDeleteBoard={handleDeleteBoard}
     />
