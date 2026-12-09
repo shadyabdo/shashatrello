@@ -7,6 +7,8 @@ import {
   useSensors,
   PointerSensor,
   closestCorners,
+  closestCenter,
+  type CollisionDetection,
   type DragStartEvent,
   type DragEndEvent,
   type DragOverEvent,
@@ -15,6 +17,7 @@ import {
   SortableContext,
   useSortable,
   verticalListSortingStrategy,
+  horizontalListSortingStrategy,
   arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -35,6 +38,7 @@ import {
   Flag,
   ArrowLeft,
   ArrowRight,
+  ArrowLeftRight,
   ChevronDown,
   ChevronLeft,
   Check,
@@ -44,6 +48,7 @@ import {
   Edit3,
   Palette,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { v4 as uuidv4 } from 'uuid';
 import confetti from 'canvas-confetti';
 
@@ -244,7 +249,7 @@ function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
-        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-[440px] max-w-[92vw] shadow-2xl text-white"
+        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-[440px] max-w-[92vw] text-white"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
@@ -298,7 +303,7 @@ function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
         <div className="flex gap-2.5 mt-5">
           <button
             onClick={handleSave}
-            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium text-sm transition-colors shadow-lg shadow-blue-600/30"
+            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium text-sm transition-colors"
           >
             حفظ
           </button>
@@ -475,12 +480,25 @@ export function getSubCardsStats(card: Card): { total: number; completed: number
   return { total, completed, progress };
 }
 
+// Keep columns with 0 tasks at the end
+export function sortColumnsEmptyLast(columns: Column[]): Column[] {
+  const nonEmpty = columns.filter((col) => col.cards.length > 0);
+  const empty = columns.filter((col) => col.cards.length === 0);
+  return [...nonEmpty, ...empty];
+}
+
 // Initial Data with nested cards demo
 const createInitialData = (): Board[] => {
   const saved = localStorage.getItem('trello-boards');
   if (saved) {
     try {
-      return JSON.parse(saved);
+      const parsed = JSON.parse(saved) as Board[];
+      if (Array.isArray(parsed)) {
+        return parsed.map((b) => ({
+          ...b,
+          columns: sortColumnsEmptyLast(b.columns || []),
+        }));
+      }
     } catch {
       // fallback
     }
@@ -576,7 +594,145 @@ const createInitialData = (): Board[] => {
   ];
 };
 
-// Move Card Modal (Tuned for #1F1F1F)
+// Smooth Board Switcher Popup Modal (بدون ظل)
+function BoardSwitcherModal({
+  isOpen,
+  boards,
+  currentBoardId,
+  onSelectBoard,
+  onGoHome,
+  onClose,
+}: {
+  isOpen: boolean;
+  boards: Board[];
+  currentBoardId: string;
+  onSelectBoard: (boardId: string) => void;
+  onGoHome: () => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          onClick={onClose}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 8 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-5 sm:p-6 w-[440px] max-w-[94vw] text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400">
+                  <ArrowLeftRight className="w-4 h-4" />
+                </div>
+                <span>التنقل بين البوردات</span>
+              </h3>
+              <button
+                onClick={onClose}
+                className="p-1.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
+                title="إغلاق"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-gray-400 mb-3.5">
+              اختر البورد المستهدف للانتقال إليه مباشرة
+            </p>
+
+            <div className="space-y-2 max-h-[55vh] overflow-y-auto scrollbar-thin pl-1">
+              {boards.map((b) => {
+                const isCurrent = b.id === currentBoardId;
+                const totalCards = b.columns.reduce((acc, col) => acc + col.cards.length, 0);
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectBoard(b.id);
+                      onClose();
+                    }}
+                    className={`w-full text-right p-3.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                      isCurrent
+                        ? 'bg-blue-600/15 border-blue-500/50 text-white'
+                        : 'bg-[#1F1F1F] hover:bg-[#303030] border-[#383838] hover:border-[#555555] text-gray-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${
+                          isCurrent ? 'bg-blue-400' : 'bg-gray-500'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm truncate">{b.title}</div>
+                        <div className="text-[11px] text-gray-400 flex items-center gap-2 mt-0.5">
+                          <span>{b.columns.length} قوائم</span>
+                          <span>·</span>
+                          <span>{totalCards} مهام</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {isCurrent ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-300 border border-blue-500/40 flex-shrink-0">
+                        <Check className="w-3 h-3" />
+                        الحالي
+                      </span>
+                    ) : (
+                      <ArrowLeft className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2.5 mt-5 pt-4 border-t border-[#363636]">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onGoHome();
+                }}
+                className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] rounded-xl text-xs font-medium text-gray-200 hover:text-white transition-colors"
+              >
+                <Home className="w-3.5 h-3.5" />
+                <span>عرض كل البوردات</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2.5 border border-[#444444] rounded-xl text-xs text-gray-300 hover:bg-[#333333] transition-colors"
+              >
+                إغلاق
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// Move Card Modal (بدون ظل)
 function MoveCardModal({
   card,
   boards,
@@ -602,10 +758,10 @@ function MoveCardModal({
     ) || [];
 
   useEffect(() => {
-    if (availableColumns.length > 0 && !selectedColumnId) {
+    if (availableColumns.length > 0 && !availableColumns.some((c) => c.id === selectedColumnId)) {
       setSelectedColumnId(availableColumns[0].id);
     }
-  }, [selectedBoardId, availableColumns, selectedColumnId]);
+  }, [selectedBoardId, boards, currentBoardId, currentColumnId, selectedColumnId]);
 
   return (
     <div
@@ -613,7 +769,7 @@ function MoveCardModal({
       onClick={onClose}
     >
       <div
-        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-96 max-w-[92vw] shadow-2xl text-white"
+        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-96 max-w-[92vw] text-white"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
@@ -677,7 +833,7 @@ function MoveCardModal({
               }
             }}
             disabled={!selectedColumnId}
-            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-blue-600/30"
+            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             نقل
           </button>
@@ -688,6 +844,118 @@ function MoveCardModal({
             إلغاء
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// Sortable Sub-Card Item for TaskDetailsPage
+function SortableSubCardItem({
+  sub,
+  onToggleComplete,
+  onOpenCard,
+  onDeleteSubCard,
+}: {
+  sub: Card;
+  onToggleComplete: () => void;
+  onOpenCard: () => void;
+  onDeleteSubCard: () => void;
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: sub.id });
+
+  const style = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    opacity: isDragging ? 0.45 : 1,
+  };
+
+  const nestedStats = getSubCardsStats(sub);
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className="group flex items-center gap-3 p-3.5 bg-[#333333] hover:bg-[#3B3B3B] border border-[#444444] rounded-xl transition-colors"
+    >
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        className="p-1 text-gray-400 hover:text-white cursor-grab active:cursor-grabbing flex-shrink-0"
+        title="سحب لإعادة الترتيب"
+      >
+        <GripVertical className="w-4 h-4" />
+      </button>
+
+      {/* Checkbox to toggle done */}
+      <input
+        type="checkbox"
+        checked={!!sub.completed}
+        onChange={onToggleComplete}
+        className="w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
+      />
+
+      {/* Title and metadata */}
+      <div
+        onClick={onOpenCard}
+        className="flex-1 min-w-0 cursor-pointer"
+      >
+        <p
+          className={`text-sm font-semibold transition-colors group-hover:text-blue-300 ${
+            sub.completed ? 'line-through text-gray-400' : 'text-white'
+          }`}
+        >
+          {sub.title}
+        </p>
+
+        <div className="mt-1 flex items-center gap-2 flex-wrap text-xs text-gray-300">
+          {sub.priority && (
+            <span
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[sub.priority].className}`}
+            >
+              {PRIORITY_META[sub.priority].label}
+            </span>
+          )}
+          {nestedStats.total > 0 && (
+            <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 bg-blue-500/20 px-1.5 py-0.5 rounded border border-blue-500/30">
+              <Layers className="w-2.5 h-2.5" />
+              {nestedStats.total} كروت بالداخل
+            </span>
+          )}
+          {sub.checklist && sub.checklist.length > 0 && (
+            <span className="inline-flex items-center gap-1 text-[10px] text-purple-300 bg-purple-500/20 px-1.5 py-0.5 rounded border border-purple-500/30">
+              <CheckSquare className="w-2.5 h-2.5" />
+              {sub.checklist.filter((i) => i.done).length}/{sub.checklist.length}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Action buttons */}
+      <div className="flex items-center gap-1 flex-shrink-0">
+        <button
+          onClick={onOpenCard}
+          className="px-2.5 py-1.5 bg-[#262626] hover:bg-blue-600 text-gray-200 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1 transition-colors border border-[#444444]"
+          title="فتح صفحة هذا الكارت الفرعي"
+        >
+          <span>فتح</span>
+          <ArrowLeft className="w-3 h-3 rtl:rotate-0" />
+        </button>
+
+        <button
+          onClick={onDeleteSubCard}
+          className="p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-colors"
+          title="حذف الكارت الفرعي"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
   );
@@ -737,6 +1005,14 @@ function TaskDetailsPage({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
+  const subCardSensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 6,
+      },
+    })
+  );
+
   useEffect(() => {
     setEditTitle(card.title);
     setEditDesc(card.description || '');
@@ -760,6 +1036,9 @@ function TaskDetailsPage({
     }
   };
 
+  const processFileRef = useRef(handleProcessFile);
+  processFileRef.current = handleProcessFile;
+
   // Support pasting image from clipboard (e.g. screenshot via Ctrl+V)
   useEffect(() => {
     const handlePaste = async (e: ClipboardEvent) => {
@@ -770,7 +1049,7 @@ function TaskDetailsPage({
           const file = items[i].getAsFile();
           if (file) {
             e.preventDefault();
-            handleProcessFile(file);
+            processFileRef.current(file);
             break;
           }
         }
@@ -778,7 +1057,7 @@ function TaskDetailsPage({
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, [onUpdateCard]);
+  }, []);
 
   const saveTitle = () => {
     if (editTitle.trim() && editTitle.trim() !== card.title) {
@@ -864,7 +1143,7 @@ function TaskDetailsPage({
 
   return (
     <div
-      className={`min-h-screen bg-[#1F1F1F] text-white flex flex-col relative transition-colors ${
+      className={`min-h-screen bg-transparent text-white flex flex-col relative transition-colors ${
         isPageDragOver ? 'ring-4 ring-blue-500/50' : ''
       }`}
       onDragOver={(e) => {
@@ -892,7 +1171,7 @@ function TaskDetailsPage({
       {/* Visual drag-over banner */}
       {isPageDragOver && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm border-4 border-dashed border-blue-400 flex flex-col items-center justify-center pointer-events-none p-4">
-          <div className="bg-[#262626] border border-[#555555] px-8 py-6 rounded-2xl shadow-2xl flex flex-col items-center gap-3 text-white text-center max-w-md">
+          <div className="bg-[#262626] border border-[#555555] px-8 py-6 rounded-2xl flex flex-col items-center gap-3 text-white text-center max-w-md">
             <ImagePlus className="w-12 h-12 text-blue-400 animate-bounce" />
             <h3 className="text-lg font-bold">أفلت الصورة هنا لتعيينها كغلاف لهذه المهمة</h3>
             <p className="text-xs text-gray-400">سيتم ضغط الصورة وحفظها فورياً بجودة عالية</p>
@@ -972,7 +1251,7 @@ function TaskDetailsPage({
           <div className="space-y-6">
             {/* Cover Image Area */}
             {card.imageUrl ? (
-              <div className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A] group max-h-80 shadow-xl">
+              <div className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A] group max-h-80">
                 <img
                   src={card.imageUrl}
                   alt={card.title}
@@ -999,7 +1278,7 @@ function TaskDetailsPage({
             ) : (
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="group border border-dashed border-[#444444] hover:border-blue-500/70 bg-[#262626]/40 hover:bg-[#262626] rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2"
+                className="group border border-dashed border-[#444444] hover:border-blue-500/70 bg-[#262626]/70 hover:bg-[#262626] rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2"
               >
                 <div className="p-3 bg-[#333333] group-hover:bg-blue-600/20 text-gray-400 group-hover:text-blue-400 rounded-xl transition-colors">
                   <ImagePlus className="w-6 h-6" />
@@ -1014,7 +1293,7 @@ function TaskDetailsPage({
             )}
 
             {/* Title Section */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 shadow-xl">
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6">
               <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-gray-400">
                 <span className="px-2 py-0.5 rounded-md bg-[#333333] border border-[#444444] text-gray-200">
                   {columnTitle}
@@ -1062,7 +1341,7 @@ function TaskDetailsPage({
             </div>
 
             {/* Description Section */}
-            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 shadow-xl">
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <FileText className="w-4 h-4 text-blue-400" />
@@ -1124,7 +1403,7 @@ function TaskDetailsPage({
             {/* ======================================================== */}
             {/* SUB-CARDS SECTION (كروت داخل كروت داخل كروت) */}
             {/* ======================================================== */}
-            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-2">
                   <div className="p-1.5 bg-blue-500/20 rounded-lg text-blue-400 border border-blue-500/30">
@@ -1174,100 +1453,55 @@ function TaskDetailsPage({
                 </button>
               </form>
 
-              {/* Sub-cards list */}
+              {/* Sub-cards list with Drag and Drop */}
               {subCards.length === 0 ? (
                 <div className="text-center py-6 px-4 bg-[#1C1C1C]/60 rounded-xl border border-dashed border-[#444444] text-gray-400 text-xs sm:text-sm">
                   لا توجد كروت فرعية بعد. أضف كارت فرعي لتقسيم هذه المهمة لخطوات أصغر!
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  {subCards.map((sub) => {
-                    const nestedStats = getSubCardsStats(sub);
-                    return (
-                      <div
-                        key={sub.id}
-                        className="group flex items-center gap-3 p-3.5 bg-[#333333] hover:bg-[#3B3B3B] border border-[#444444] rounded-xl transition-all"
-                      >
-                        {/* Checkbox to toggle done */}
-                        <input
-                          type="checkbox"
-                          checked={!!sub.completed}
-                          onChange={() => {
+                <DndContext
+                  sensors={subCardSensors}
+                  collisionDetection={closestCenter}
+                  onDragEnd={(event) => {
+                    const { active, over } = event;
+                    if (!over || active.id === over.id) return;
+                    const oldIndex = subCards.findIndex((s) => s.id === active.id);
+                    const newIndex = subCards.findIndex((s) => s.id === over.id);
+                    if (oldIndex !== -1 && newIndex !== -1) {
+                      onUpdateCard({ subCards: arrayMove(subCards, oldIndex, newIndex) });
+                    }
+                  }}
+                >
+                  <SortableContext
+                    items={subCards.map((s) => s.id)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    <div className="space-y-2.5">
+                      {subCards.map((sub) => (
+                        <SortableSubCardItem
+                          key={sub.id}
+                          sub={sub}
+                          onToggleComplete={() => {
                             const updated = subCards.map((s) =>
                               s.id === sub.id ? { ...s, completed: !s.completed } : s
                             );
                             onUpdateCard({ subCards: updated });
                           }}
-                          className="w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
+                          onOpenCard={() => onOpenCard(sub.id)}
+                          onDeleteSubCard={() => {
+                            const updated = subCards.filter((s) => s.id !== sub.id);
+                            onUpdateCard({ subCards: updated });
+                          }}
                         />
-
-                        {/* Title and metadata */}
-                        <div
-                          onClick={() => onOpenCard(sub.id)}
-                          className="flex-1 min-w-0 cursor-pointer"
-                        >
-                          <p
-                            className={`text-sm font-semibold transition-colors group-hover:text-blue-300 ${
-                              sub.completed ? 'line-through text-gray-400' : 'text-white'
-                            }`}
-                          >
-                            {sub.title}
-                          </p>
-
-                          <div className="mt-1 flex items-center gap-2 flex-wrap text-xs text-gray-300">
-                            {sub.priority && (
-                              <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[sub.priority].className}`}
-                              >
-                                {PRIORITY_META[sub.priority].label}
-                              </span>
-                            )}
-                            {nestedStats.total > 0 && (
-                              <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 bg-blue-500/20 px-1.5 py-0.5 rounded border border-blue-500/30">
-                                <Layers className="w-2.5 h-2.5" />
-                                {nestedStats.total} كروت بالداخل
-                              </span>
-                            )}
-                            {sub.checklist && sub.checklist.length > 0 && (
-                              <span className="inline-flex items-center gap-1 text-[10px] text-purple-300 bg-purple-500/20 px-1.5 py-0.5 rounded border border-purple-500/30">
-                                <CheckSquare className="w-2.5 h-2.5" />
-                                {sub.checklist.filter((i) => i.done).length}/{sub.checklist.length}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Action buttons */}
-                        <div className="flex items-center gap-1 flex-shrink-0">
-                          <button
-                            onClick={() => onOpenCard(sub.id)}
-                            className="px-2.5 py-1.5 bg-[#262626] hover:bg-blue-600 text-gray-200 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1 transition-colors border border-[#444444]"
-                            title="فتح صفحة هذا الكارت الفرعي"
-                          >
-                            <span>فتح</span>
-                            <ArrowLeft className="w-3 h-3 rtl:rotate-0" />
-                          </button>
-
-                          <button
-                            onClick={() => {
-                              const updated = subCards.filter((s) => s.id !== sub.id);
-                              onUpdateCard({ subCards: updated });
-                            }}
-                            className="p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-colors"
-                            title="حذف الكارت الفرعي"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      ))}
+                    </div>
+                  </SortableContext>
+                </DndContext>
               )}
             </section>
 
             {/* Checklist Section */}
-            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <CheckSquare className="w-4 h-4 text-purple-400" />
@@ -1349,7 +1583,7 @@ function TaskDetailsPage({
           {/* Sidebar / Properties Panel */}
           <aside className="space-y-5">
             {/* Column & Status Card */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
                 القائمة الحالية
               </h4>
@@ -1367,7 +1601,7 @@ function TaskDetailsPage({
             </div>
 
             {/* Priority Selector */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-3">
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
                 الأولوية
               </h4>
@@ -1393,7 +1627,7 @@ function TaskDetailsPage({
             </div>
 
             {/* Due Date */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-3">
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
                 تاريخ الاستحقاق
               </h4>
@@ -1443,7 +1677,7 @@ function TaskDetailsPage({
             </div>
 
             {/* Image / Cover Options */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-3">
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
                   صورة الغلاف
@@ -1555,7 +1789,7 @@ function TaskDetailsPage({
             </div>
 
             {/* Metadata Info */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-2 text-xs text-gray-400">
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-2 text-xs text-gray-400">
               <div className="flex items-center justify-between">
                 <span>تاريخ الإنشاء</span>
                 <span className="font-mono text-gray-200">
@@ -1725,7 +1959,7 @@ function SortableCard({
         {/* Visual drop indicator on card */}
         {isFileDragOver && (
           <div className="absolute inset-0 z-30 bg-blue-600/30 backdrop-blur-xs border-2 border-dashed border-blue-400 rounded-xl flex items-center justify-center pointer-events-none">
-            <span className="text-xs font-bold text-white bg-[#222222]/95 px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-lg border border-blue-500/40">
+            <span className="text-xs font-bold text-white bg-[#222222]/95 px-3 py-1.5 rounded-lg flex items-center gap-1.5 border border-blue-500/40">
               <ImagePlus className="w-3.5 h-3.5 text-blue-400 animate-pulse" />
               أفلت لتعيين كغلاف
             </span>
@@ -2028,7 +2262,42 @@ function CardOverlay({ card }: { card: Card }) {
   );
 }
 
-// Droppable Column Component (Tuned for #1F1F1F)
+// Dragging Column Overlay (بدون ظل)
+function ColumnOverlay({ column }: { column: Column }) {
+  return (
+    <div className="column-container drag-overlay select-none opacity-95">
+      <div className="p-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[#363636]">
+        <div className="flex items-center gap-2 min-w-0">
+          <GripVertical className="w-4 h-4 text-blue-400 flex-shrink-0" />
+          <h3 className="font-bold text-sm text-white truncate">{column.title}</h3>
+        </div>
+        <span className="text-xs text-gray-300 bg-[#333333] border border-[#444444] px-2.5 py-0.5 rounded-full font-mono font-medium">
+          {column.cards.length}
+        </span>
+      </div>
+      <div className="p-3 space-y-2 max-h-60 overflow-hidden">
+        {column.cards.slice(0, 3).map((card) => (
+          <div
+            key={card.id}
+            className="p-2.5 bg-[#303030] border border-[#444444] rounded-xl text-xs font-semibold text-white truncate"
+          >
+            {card.title}
+          </div>
+        ))}
+        {column.cards.length > 3 && (
+          <div className="text-[11px] text-gray-400 text-center pt-1">
+            +{column.cards.length - 3} مهام أخرى
+          </div>
+        )}
+        {column.cards.length === 0 && (
+          <div className="text-xs text-gray-500 text-center py-4">قائمة فارغة</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Sortable & Droppable Column Component (قابل للسحب والإفلات بدون ظل)
 function DroppableColumn({
   column,
   onAddCard,
@@ -2036,6 +2305,7 @@ function DroppableColumn({
   onMoveCard,
   onUpdateCard,
   onUpdateColumn,
+  onDeleteColumn,
   onOpenCardDetails,
   onAddSubCard,
   boards,
@@ -2047,6 +2317,7 @@ function DroppableColumn({
   onMoveCard: (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => void;
   onUpdateCard: (cardId: string, columnId: string, updates: Partial<Card>) => void;
   onUpdateColumn: (columnId: string, updates: Partial<Column>) => void;
+  onDeleteColumn: (columnId: string) => void;
   onOpenCardDetails: (cardId: string) => void;
   onAddSubCard: (parentId: string, title: string) => void;
   boards: Board[];
@@ -2077,9 +2348,29 @@ function DroppableColumn({
     setIsEditingTitle(false);
   };
 
-  const { setNodeRef, isOver } = useDroppable({
+  // Sortable for dragging the column itself
+  const {
+    attributes: colAttributes,
+    listeners: colListeners,
+    setNodeRef: setColumnNodeRef,
+    transform: colTransform,
+    transition: colTransition,
+    isDragging: isColumnDragging,
+  } = useSortable({
     id: column.id,
     data: { type: 'column', column },
+  });
+
+  const columnStyle = {
+    transform: CSS.Translate.toString(colTransform),
+    transition: colTransition,
+    opacity: isColumnDragging ? 0.35 : 1,
+  };
+
+  // Droppable for dropping task cards inside the column
+  const { setNodeRef: setDropNodeRef, isOver } = useDroppable({
+    id: `col-drop-${column.id}`,
+    data: { type: 'column-drop', columnId: column.id, column },
   });
 
   useEffect(() => {
@@ -2097,43 +2388,67 @@ function DroppableColumn({
   };
 
   return (
-    <div className="column-container">
-      {/* Column Header */}
-      <div className="p-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[#363636]">
-        {isEditingTitle ? (
-          <input
-            ref={columnTitleInputRef}
-            value={editColumnTitle}
-            onChange={(e) => setEditColumnTitle(e.target.value)}
-            onBlur={handleSaveColumnTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSaveColumnTitle();
-              if (e.key === 'Escape') {
-                setEditColumnTitle(column.title);
-                setIsEditingTitle(false);
-              }
-            }}
-            className="flex-1 bg-[#1C1C1C] text-white px-2 py-1 rounded-lg text-sm font-bold border border-blue-500 focus:outline-none"
-          />
-        ) : (
-          <h3
-            onClick={() => setIsEditingTitle(true)}
-            className="font-bold text-sm text-white cursor-pointer hover:text-blue-300 px-1 -mx-1 rounded transition-colors truncate"
-            title="انقر لتعديل اسم القائمة"
-          >
-            {column.title}
-          </h3>
-        )}
+    <div
+      ref={setColumnNodeRef}
+      style={columnStyle}
+      className="column-container group/col"
+    >
+      {/* Column Header (Drag Handle) */}
+      <div
+        {...colAttributes}
+        {...colListeners}
+        className="p-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[#363636] cursor-grab active:cursor-grabbing select-none"
+      >
+        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+          <GripVertical className="w-4 h-4 text-gray-500 group-hover/col:text-gray-300 transition-colors flex-shrink-0" />
+          {isEditingTitle ? (
+            <input
+              ref={columnTitleInputRef}
+              value={editColumnTitle}
+              onChange={(e) => setEditColumnTitle(e.target.value)}
+              onBlur={handleSaveColumnTitle}
+              onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSaveColumnTitle();
+                if (e.key === 'Escape') {
+                  setEditColumnTitle(column.title);
+                  setIsEditingTitle(false);
+                }
+              }}
+              className="flex-1 min-w-0 bg-[#1C1C1C] text-white px-2 py-1 rounded-lg text-sm font-bold border border-blue-500 focus:outline-none"
+            />
+          ) : (
+            <h3
+              onClick={() => setIsEditingTitle(true)}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="font-bold text-sm text-white cursor-pointer hover:text-blue-300 px-1 -mx-1 rounded transition-colors truncate"
+              title="انقر لتعديل اسم القائمة"
+            >
+              {column.title}
+            </h3>
+          )}
+        </div>
 
-        <span className="text-xs text-gray-300 bg-[#333333] border border-[#444444] px-2.5 py-0.5 rounded-full font-mono font-medium">
-          {column.cards.length}
-        </span>
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          <span className="text-xs text-gray-300 bg-[#333333] border border-[#444444] px-2.5 py-0.5 rounded-full font-mono font-medium">
+            {column.cards.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => onDeleteColumn(column.id)}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="opacity-0 group-hover/col:opacity-100 p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
+            title="حذف القائمة"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Cards container */}
       <div
-        ref={setNodeRef}
-        className={`flex-1 overflow-y-auto px-3 pb-2 pt-2.5 scrollbar-thin transition-colors ${
+        ref={setDropNodeRef}
+        className={`flex-1 overflow-y-auto px-3 pb-2 pt-2.5 scrollbar-thin transition-colors min-h-[60px] ${
           isOver ? 'bg-blue-500/10 rounded-xl' : ''
         }`}
       >
@@ -2156,6 +2471,12 @@ function DroppableColumn({
             />
           ))}
         </SortableContext>
+
+        {column.cards.length === 0 && (
+          <div className="text-center py-6 px-3 text-xs text-gray-500 border border-dashed border-[#383838] rounded-xl">
+            لا توجد مهام في هذه القائمة
+          </div>
+        )}
       </div>
 
       {/* Add Card Footer */}
@@ -2213,13 +2534,14 @@ function DroppableColumn({
 }
 
 // ==========================================
-// KANBAN BOARD VIEW (Tuned for #1F1F1F)
+// KANBAN BOARD VIEW (صفحة القسم)
 // ==========================================
 function BoardView({
   board,
   boards,
   onUpdateBoard,
   onUpdateBoards,
+  onSelectBoard,
   onOpenCardPage,
   onBack,
 }: {
@@ -2227,16 +2549,23 @@ function BoardView({
   boards: Board[];
   onUpdateBoard: (board: Board) => void;
   onUpdateBoards: (boards: Board[]) => void;
+  onSelectBoard: (boardId: string) => void;
   onOpenCardPage: (cardId: string) => void;
   onBack: () => void;
 }) {
   const [activeCard, setActiveCard] = useState<Card | null>(null);
+  const [activeColumn, setActiveColumn] = useState<Column | null>(null);
   const [isAddingColumn, setIsAddingColumn] = useState(false);
   const [newColumnTitle, setNewColumnTitle] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState(board.title);
   const [showImgbbSettings, setShowImgbbSettings] = useState(false);
+  const [showBoardSwitcher, setShowBoardSwitcher] = useState(false);
   const titleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setEditTitle(board.title);
+  }, [board.id, board.title]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -2263,8 +2592,32 @@ function BoardView({
     return null;
   };
 
+  const collisionDetectionStrategy: CollisionDetection = (args) => {
+    const activeType = args.active.data.current?.type;
+    if (activeType === 'column') {
+      return closestCenter({
+        ...args,
+        droppableContainers: args.droppableContainers.filter(
+          (container) => container.data.current?.type === 'column'
+        ),
+      });
+    }
+    return closestCorners({
+      ...args,
+      droppableContainers: args.droppableContainers.filter(
+        (container) => container.data.current?.type !== 'column'
+      ),
+    });
+  };
+
   const handleDragStart = (event: DragStartEvent) => {
     const { active } = event;
+    const type = active.data.current?.type;
+    if (type === 'column') {
+      const col = board.columns.find((c) => c.id === active.id);
+      if (col) setActiveColumn(col);
+      return;
+    }
     const cardInfo = findTopCard(active.id as string);
     if (cardInfo) {
       setActiveCard(cardInfo.card);
@@ -2274,6 +2627,7 @@ function BoardView({
   const handleDragOver = (event: DragOverEvent) => {
     const { active, over } = event;
     if (!over) return;
+    if (active.data.current?.type === 'column') return;
 
     const activeId = active.id as string;
     const overId = over.id as string;
@@ -2281,9 +2635,10 @@ function BoardView({
     const activeCardInfo = findTopCard(activeId);
     if (!activeCardInfo) return;
 
-    // Check if dropping over a column
-    const overColumn = board.columns.find((col) => col.id === overId);
-    if (overColumn && overColumn.id !== activeCardInfo.columnId) {
+    // Check if dropping over a column drop zone
+    const overData = over.data.current;
+    if (overData?.type === 'column-drop' && overData.columnId !== activeCardInfo.columnId) {
+      const targetColumnId = overData.columnId as string;
       const newColumns = board.columns.map((col) => {
         if (col.id === activeCardInfo.columnId) {
           return {
@@ -2291,7 +2646,7 @@ function BoardView({
             cards: col.cards.filter((c) => c.id !== activeId),
           };
         }
-        if (col.id === overColumn.id) {
+        if (col.id === targetColumnId) {
           return {
             ...col,
             cards: [...col.cards, activeCardInfo.card],
@@ -2327,33 +2682,56 @@ function BoardView({
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
+    const activeType = active.data.current?.type;
     setActiveCard(null);
+    setActiveColumn(null);
 
-    if (!over) return;
+    if (!over) {
+      if (activeType !== 'column') {
+        onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(board.columns) });
+      }
+      return;
+    }
 
     const activeId = active.id as string;
     const overId = over.id as string;
 
-    if (activeId === overId) return;
+    // Column reordering
+    if (activeType === 'column') {
+      if (activeId !== overId) {
+        const oldIndex = board.columns.findIndex((c) => c.id === activeId);
+        const newIndex = board.columns.findIndex((c) => c.id === overId);
+        if (oldIndex !== -1 && newIndex !== -1) {
+          const reordered = arrayMove(board.columns, oldIndex, newIndex);
+          onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(reordered) });
+        }
+      }
+      return;
+    }
 
+    // Card reordering within same column + ensure empty columns appear at the end
     const activeCardInfo = findTopCard(activeId);
     const overCardInfo = findTopCard(overId);
 
-    if (!activeCardInfo) return;
+    if (!activeCardInfo) {
+      onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(board.columns) });
+      return;
+    }
 
-    // Reorder within same column
-    if (overCardInfo && activeCardInfo.columnId === overCardInfo.columnId) {
+    let finalColumns = board.columns;
+    if (activeId !== overId && overCardInfo && activeCardInfo.columnId === overCardInfo.columnId) {
       const column = board.columns.find((col) => col.id === activeCardInfo.columnId);
       if (column) {
         const oldIndex = column.cards.findIndex((c) => c.id === activeId);
         const newIndex = column.cards.findIndex((c) => c.id === overId);
         const newCards = arrayMove(column.cards, oldIndex, newIndex);
-        const newColumns = board.columns.map((col) =>
+        finalColumns = board.columns.map((col) =>
           col.id === activeCardInfo.columnId ? { ...col, cards: newCards } : col
         );
-        onUpdateBoard({ ...board, columns: newColumns });
       }
     }
+
+    onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(finalColumns) });
   };
 
   const handleAddCard = (columnId: string, title: string) => {
@@ -2366,7 +2744,7 @@ function BoardView({
     const newColumns = board.columns.map((col) =>
       col.id === columnId ? { ...col, cards: [...col.cards, newCard] } : col
     );
-    onUpdateBoard({ ...board, columns: newColumns });
+    onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(newColumns) });
   };
 
   const handleDeleteCard = (cardId: string) => {
@@ -2374,7 +2752,7 @@ function BoardView({
       ...col,
       cards: deleteCardFromCards(col.cards, cardId),
     }));
-    onUpdateBoard({ ...board, columns: newColumns });
+    onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(newColumns) });
   };
 
   const handleUpdateCard = (cardId: string, _colId: string, updates: Partial<Card>) => {
@@ -2429,23 +2807,27 @@ function BoardView({
         }
         return col;
       });
-      onUpdateBoard({ ...board, columns: newColumns });
+      onUpdateBoard({ ...board, columns: sortColumnsEmptyLast(newColumns) });
     } else {
       // Moving to another board
       const targetBoard = boards.find((b) => b.id === targetBoardId);
       if (!targetBoard) return;
 
-      const newCurrentColumns = board.columns.map((col) =>
-        col.id === currentColId
-          ? { ...col, cards: deleteCardFromCards(col.cards, cardId) }
-          : col
+      const newCurrentColumns = sortColumnsEmptyLast(
+        board.columns.map((col) =>
+          col.id === currentColId
+            ? { ...col, cards: deleteCardFromCards(col.cards, cardId) }
+            : col
+        )
       );
       const updatedCurrentBoard = { ...board, columns: newCurrentColumns };
 
-      const newTargetColumns = targetBoard.columns.map((col) =>
-        col.id === targetColumnId
-          ? { ...col, cards: [...col.cards, location.card] }
-          : col
+      const newTargetColumns = sortColumnsEmptyLast(
+        targetBoard.columns.map((col) =>
+          col.id === targetColumnId
+            ? { ...col, cards: [...col.cards, location.card] }
+            : col
+        )
       );
       const updatedTargetBoard = { ...targetBoard, columns: newTargetColumns };
 
@@ -2466,7 +2848,7 @@ function BoardView({
         title: newColumnTitle.trim(),
         cards: [],
       };
-      onUpdateBoard({ ...board, columns: [...board.columns, newColumn] });
+      onUpdateBoard({ ...board, columns: sortColumnsEmptyLast([...board.columns, newColumn]) });
       setNewColumnTitle('');
       setIsAddingColumn(false);
     }
@@ -2488,10 +2870,10 @@ function BoardView({
     <div className="h-screen flex flex-col trello-board-bg overflow-hidden text-white">
       {/* Top Header */}
       <div className="bg-[#242424] border-b border-[#333333] px-5 py-3.5 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="flex items-center gap-2 p-2 rounded-xl text-gray-300 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] transition-colors"
+            className="flex items-center gap-2 p-2 rounded-xl text-gray-300 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] transition-colors flex-shrink-0"
             title="العودة للصفحة الرئيسية"
           >
             <Home className="w-4 h-4" />
@@ -2523,7 +2905,16 @@ function BoardView({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <button
+            onClick={() => setShowBoardSwitcher(true)}
+            className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3.5 py-1.5 rounded-xl transition-colors"
+            title="التنقل بين البوردات"
+          >
+            <ArrowLeftRight className="w-4 h-4 text-blue-400" />
+            <span className="hidden sm:inline">التنقل بين البوردات</span>
+          </button>
+
           <button
             onClick={() => setShowImgbbSettings(true)}
             className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3.5 py-1.5 rounded-xl transition-colors"
@@ -2539,42 +2930,38 @@ function BoardView({
       <div className="flex-1 overflow-x-auto p-4 sm:p-6">
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCorners}
+          collisionDetection={collisionDetectionStrategy}
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
         >
           <div className="flex gap-4 h-full items-start">
-            {board.columns.map((column) => (
-              <div key={column.id} className="relative group/col">
-                <div className="absolute top-2.5 left-2.5 z-10 opacity-0 group-hover/col:opacity-100 transition-opacity">
-                  <button
-                    onClick={() => handleDeleteColumn(column.id)}
-                    className="p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-colors"
-                    title="حذف القائمة"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+            <SortableContext
+              items={board.columns.map((c) => c.id)}
+              strategy={horizontalListSortingStrategy}
+            >
+              {board.columns.map((column) => (
                 <DroppableColumn
+                  key={column.id}
                   column={column}
                   onAddCard={handleAddCard}
                   onDeleteCard={handleDeleteCard}
                   onMoveCard={handleMoveCard}
                   onUpdateCard={handleUpdateCard}
                   onUpdateColumn={handleUpdateColumn}
+                  onDeleteColumn={handleDeleteColumn}
                   onOpenCardDetails={onOpenCardPage}
                   onAddSubCard={handleAddSubCard}
                   boards={boards}
                   currentBoardId={board.id}
                 />
-              </div>
-            ))}
+              ))}
+            </SortableContext>
 
             {/* Add Column Box */}
             <div className="min-w-[290px] max-w-[290px]">
               {isAddingColumn ? (
-                <div className="bg-[#262626] border border-[#383838] rounded-2xl p-3.5 space-y-2.5 shadow-xl">
+                <div className="bg-[#262626] border border-[#383838] rounded-2xl p-3.5 space-y-2.5">
                   <input
                     value={newColumnTitle}
                     onChange={(e) => setNewColumnTitle(e.target.value)}
@@ -2620,7 +3007,11 @@ function BoardView({
           </div>
 
           <DragOverlay>
-            {activeCard ? <CardOverlay card={activeCard} /> : null}
+            {activeCard ? (
+              <CardOverlay card={activeCard} />
+            ) : activeColumn ? (
+              <ColumnOverlay column={activeColumn} />
+            ) : null}
           </DragOverlay>
         </DndContext>
       </div>
@@ -2628,12 +3019,21 @@ function BoardView({
       {showImgbbSettings && (
         <ImgbbSettingsModal onClose={() => setShowImgbbSettings(false)} />
       )}
+
+      <BoardSwitcherModal
+        isOpen={showBoardSwitcher}
+        boards={boards}
+        currentBoardId={board.id}
+        onSelectBoard={onSelectBoard}
+        onGoHome={onBack}
+        onClose={() => setShowBoardSwitcher(false)}
+      />
     </div>
   );
 }
 
 // ==========================================
-// HOME SCREEN (Tuned for #1F1F1F)
+// HOME SCREEN (بدون ظل + خلفية منقطة)
 // ==========================================
 function HomeScreen({
   boards,
@@ -2665,12 +3065,12 @@ function HomeScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#1F1F1F] text-white">
+    <div className="min-h-screen bg-transparent text-white">
       {/* Header */}
       <header className="bg-[#242424] border-b border-[#333333]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="bg-blue-600 p-2.5 rounded-xl shadow-lg shadow-blue-600/30 text-white">
+            <div className="bg-blue-600 p-2.5 rounded-xl text-white">
               <BoardIcon className="w-5 h-5" />
             </div>
             <div>
@@ -2680,7 +3080,7 @@ function HomeScreen({
           </div>
           <button
             onClick={() => setIsCreating(true)}
-            className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors flex items-center gap-2 shadow-lg shadow-blue-600/30"
+            className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors flex items-center gap-2"
           >
             <Plus className="w-4 h-4" />
             <span>لوحة جديدة</span>
@@ -2692,7 +3092,7 @@ function HomeScreen({
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
         {/* Create Board Inline */}
         {isCreating && (
-          <div className="mb-8 bg-[#262626] rounded-2xl p-4 sm:p-5 border border-[#383838] shadow-2xl">
+          <div className="mb-8 bg-[#262626] rounded-2xl p-4 sm:p-5 border border-[#383838]">
             <div className="flex items-center gap-3">
               <input
                 ref={inputRef}
@@ -2736,7 +3136,7 @@ function HomeScreen({
               <div
                 key={b.id}
                 onClick={() => onSelectBoard(b.id)}
-                className="group relative bg-[#262626] hover:bg-[#2C2C2C] border border-[#383838] hover:border-blue-500/50 rounded-2xl p-5 cursor-pointer transition-all duration-200 shadow-xl hover:-translate-y-1 hover:shadow-2xl"
+                className="group relative bg-[#262626] hover:bg-[#2C2C2C] border border-[#383838] hover:border-blue-500/50 rounded-2xl p-5 cursor-pointer transition-all duration-200 hover:-translate-y-1"
               >
                 <button
                   onClick={(e) => {
@@ -2809,6 +3209,19 @@ export default function App() {
     }
   }, [boards]);
 
+  const activeBoard = boards.find((b) => b.id === activeBoardId);
+
+  // Reset invalid card path safely in useEffect (never during render)
+  useEffect(() => {
+    if (activeBoard && activeCardPath.length > 0) {
+      const currentCardId = activeCardPath[activeCardPath.length - 1];
+      const loc = findCardInBoard(activeBoard, currentCardId);
+      if (!loc) {
+        setActiveCardPath([]);
+      }
+    }
+  }, [activeBoard, activeCardPath]);
+
   const handleCreateBoard = (title: string) => {
     const newBoard: Board = {
       id: uuidv4(),
@@ -2836,121 +3249,130 @@ export default function App() {
     setBoards(boards.map((b) => (b.id === updatedBoard.id ? updatedBoard : b)));
   };
 
-  const activeBoard = boards.find((b) => b.id === activeBoardId);
+  const renderContent = () => {
+    // If a card is open in the dedicated page:
+    if (activeBoard && activeCardPath.length > 0) {
+      const currentCardId = activeCardPath[activeCardPath.length - 1];
+      const loc = findCardInBoard(activeBoard, currentCardId);
 
-  // If a card is open in the dedicated page:
-  if (activeBoard && activeCardPath.length > 0) {
-    const currentCardId = activeCardPath[activeCardPath.length - 1];
-    const loc = findCardInBoard(activeBoard, currentCardId);
+      if (loc) {
+        const allColumnsList = activeBoard.columns.map((c) => ({ id: c.id, title: c.title }));
 
-    if (loc) {
-      const allColumnsList = activeBoard.columns.map((c) => ({ id: c.id, title: c.title }));
-
-      return (
-        <TaskDetailsPage
-          card={loc.card}
-          boardTitle={activeBoard.title}
-          columnTitle={loc.columnTitle}
-          path={loc.path}
-          onUpdateCard={(updates) => {
-            const updatedColumns = activeBoard.columns.map((col) => ({
-              ...col,
-              cards: updateCardInCards(col.cards, loc.card.id, updates),
-            }));
-            handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
-          }}
-          onAddSubCard={(parentId, title) => {
-            const newSub: Card = {
-              id: uuidv4(),
-              title,
-              subCards: [],
-              createdAt: new Date().toISOString(),
-            };
-            const updatedColumns = activeBoard.columns.map((col) => ({
-              ...col,
-              cards: addSubCardToCards(col.cards, parentId, newSub),
-            }));
-            handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
-          }}
-          onDeleteCard={() => {
-            const updatedColumns = activeBoard.columns.map((col) => ({
-              ...col,
-              cards: deleteCardFromCards(col.cards, loc.card.id),
-            }));
-            handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
-            // Go back in navigation stack
-            setActiveCardPath((prev) => prev.slice(0, -1));
-          }}
-          onOpenCard={(cardId) => {
-            // Find path to this card
-            const targetLoc = findCardInBoard(activeBoard, cardId);
-            if (targetLoc) {
-              setActiveCardPath(targetLoc.path.map((c) => c.id));
-            } else {
-              setActiveCardPath((prev) => [...prev, cardId]);
-            }
-          }}
-          onBack={() => {
-            setActiveCardPath((prev) => prev.slice(0, -1));
-          }}
-          allColumns={allColumnsList}
-          onMoveToColumn={(targetColumnId) => {
-            if (targetColumnId === loc.columnId) return;
-            // Remove from current column, add to target column
-            const updatedColumns = activeBoard.columns.map((col) => {
-              if (col.id === loc.columnId) {
-                return {
+        return (
+          <TaskDetailsPage
+            card={loc.card}
+            boardTitle={activeBoard.title}
+            columnTitle={loc.columnTitle}
+            path={loc.path}
+            onUpdateCard={(updates) => {
+              const updatedColumns = activeBoard.columns.map((col) => ({
+                ...col,
+                cards: updateCardInCards(col.cards, loc.card.id, updates),
+              }));
+              handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+            }}
+            onAddSubCard={(parentId, title) => {
+              const newSub: Card = {
+                id: uuidv4(),
+                title,
+                subCards: [],
+                createdAt: new Date().toISOString(),
+              };
+              const updatedColumns = activeBoard.columns.map((col) => ({
+                ...col,
+                cards: addSubCardToCards(col.cards, parentId, newSub),
+              }));
+              handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+            }}
+            onDeleteCard={() => {
+              const updatedColumns = sortColumnsEmptyLast(
+                activeBoard.columns.map((col) => ({
                   ...col,
                   cards: deleteCardFromCards(col.cards, loc.card.id),
-                };
+                }))
+              );
+              handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+              setActiveCardPath((prev) => prev.slice(0, -1));
+            }}
+            onOpenCard={(cardId) => {
+              const targetLoc = findCardInBoard(activeBoard, cardId);
+              if (targetLoc) {
+                setActiveCardPath(targetLoc.path.map((c) => c.id));
+              } else {
+                setActiveCardPath((prev) => [...prev, cardId]);
               }
-              if (col.id === targetColumnId) {
-                return {
-                  ...col,
-                  cards: [...col.cards, loc.card],
-                };
-              }
-              return col;
-            });
-            handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+            }}
+            onBack={() => {
+              setActiveCardPath((prev) => prev.slice(0, -1));
+            }}
+            allColumns={allColumnsList}
+            onMoveToColumn={(targetColumnId) => {
+              if (targetColumnId === loc.columnId) return;
+              const updatedColumns = sortColumnsEmptyLast(
+                activeBoard.columns.map((col) => {
+                  if (col.id === loc.columnId) {
+                    return {
+                      ...col,
+                      cards: deleteCardFromCards(col.cards, loc.card.id),
+                    };
+                  }
+                  if (col.id === targetColumnId) {
+                    return {
+                      ...col,
+                      cards: [...col.cards, loc.card],
+                    };
+                  }
+                  return col;
+                })
+              );
+              handleUpdateBoard({ ...activeBoard, columns: updatedColumns });
+            }}
+          />
+        );
+      }
+    }
+
+    // If a board is selected:
+    if (activeBoard) {
+      return (
+        <BoardView
+          board={activeBoard}
+          boards={boards}
+          onUpdateBoard={handleUpdateBoard}
+          onUpdateBoards={setBoards}
+          onSelectBoard={(id) => {
+            setActiveBoardId(id);
+            setActiveCardPath([]);
+          }}
+          onOpenCardPage={(cardId) => {
+            setActiveCardPath([cardId]);
+          }}
+          onBack={() => {
+            setActiveBoardId(null);
+            setActiveCardPath([]);
           }}
         />
       );
-    } else {
-      // If card was not found, reset navigation stack
-      setActiveCardPath([]);
     }
-  }
 
-  // If a board is selected:
-  if (activeBoard) {
+    // Home Screen
     return (
-      <BoardView
-        board={activeBoard}
+      <HomeScreen
         boards={boards}
-        onUpdateBoard={handleUpdateBoard}
-        onUpdateBoards={setBoards}
-        onOpenCardPage={(cardId) => {
-          setActiveCardPath([cardId]);
-        }}
-        onBack={() => {
-          setActiveBoardId(null);
+        onSelectBoard={(id) => {
+          setActiveBoardId(id);
           setActiveCardPath([]);
         }}
+        onCreateBoard={handleCreateBoard}
+        onDeleteBoard={handleDeleteBoard}
       />
     );
-  }
+  };
 
-  // Home Screen
   return (
-    <HomeScreen
-      boards={boards}
-      onSelectBoard={(id) => {
-        setActiveBoardId(id);
-        setActiveCardPath([]);
-      }}
-      onCreateBoard={handleCreateBoard}
-      onDeleteBoard={handleDeleteBoard}
-    />
+    <>
+      <div className="fixed inset-0 -z-10 pointer-events-none uiverse-dot-pattern-bg" />
+      {renderContent()}
+    </>
   );
 }
