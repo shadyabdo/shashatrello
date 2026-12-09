@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>تجوّال | اكتشف مهمّاتك القريبة</title>
+
+<!-- خط تجوال -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;800;900&display=swap" rel="stylesheet" />
+
+<style>
+  :root{
+    --bg:#222222;
+    --bg-soft:#2b2b2b;
+    --card:#2f2f2f;
+    --card-2:#383838;
+    --line:rgba(255,255,255,.08);
+    --txt:#f2f2f2;
+    --muted:#a9a9a9;
+    --brand:#22c55e;
+    --brand-2:#16a34a;
+    --gold:#f5c451;
+    --blue:#38bdf8;
+    --violet:#a78bfa;
+    --red:#fb7185;
+    --radius:20px;
+    --shadow:0 10px 30px rgba(0,0,0,.45);
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--txt);
+    font-family:'Tajawal', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    line-height:1.7;
+    min-height:100vh;
+    background-image:
+      radial-gradient(900px 500px at 85% -10%, rgba(34,197,94,.10), transparent 60%),
+      radial-gradient(700px 400px at 10% 0%, rgba(56,189,248,.08), transparent 60%);
+  }
+  a{color:inherit;text-decoration:none}
+  img{max-width:100%;display:block}
+
+  /* ===== Header ===== */
+  header{
+    position:sticky;top:0;z-index:50;
+    backdrop-filter:blur(14px);
+    background:rgba(34,34,34,.75);
+    border-bottom:1px solid var(--line);
+  }
+  .nav{
+    max-width:1200px;margin:auto;padding:14px 20px;
+    display:flex;align-items:center;gap:18px;
+  }
+  .logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:22px}
+  .logo-mark{
+    width:38px;height:38px;border-radius:12px;
+    background:linear-gradient(135deg,var(--brand),#0ea5e9);
+    display:grid;place-items:center;font-size:19px;color:#fff;
+    box-shadow:0 6px 18px rgba(34,197,94,.35);
+  }
+  nav ul{display:flex;gap:6px;list-style:none;margin:0;padding:0}
+  nav a{padding:8px 14px;border-radius:12px;color:var(--muted);font-weight:500;transition:.2s}
+  nav a:hover,nav a.active{background:var(--card-2);color:var(--txt)}
+  .nav-actions{margin-inline-start:auto;display:flex;gap:10px;align-items:center}
+  .btn{
+    border:0;cursor:pointer;font-family:inherit;font-weight:700;
+    padding:10px 18px;border-radius:14px;transition:.2s;font-size:15px;
+  }
+  .btn-primary{background:linear-gradient(135deg,var(--brand),var(--brand-2));color:#06210f}
+  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 10px 22px rgba(34,197,94,.35)}
+  .btn-ghost{background:transparent;color:var(--txt);border:1px solid var(--line)}
+  .btn-ghost:hover{background:var(--card-2)}
+
+  /* ===== Hero ===== */
+  .hero{max-width:1200px;margin:auto;padding:64px 20px 30px;display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center}
+  .badge{
+    display:inline-flex;align-items:center;gap:8px;
+    background:rgba(34,197,94,.12);color:#86efac;border:1px solid rgba(34,197,94,.3);
+    padding:6px 14px;border-radius:999px;font-size:13px;font-weight:700;margin-bottom:16px;
+  }
+  h1{font-size:clamp(30px,5vw,52px);font-weight:900;margin:0 0 14px;line-height:1.25}
+  h1 span{background:linear-gradient(135deg,#4ade80,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{color:var(--muted);font-size:18px;max-width:520px;margin:0 0 26px}
+  .search{
+    display:flex;gap:10px;background:var(--card);border:1px solid var(--line);
+    padding:10px;border-radius:18px;box-shadow:var(--shadow);max-width:560px;
+  }
+  .search input{
+    flex:1;border:0;background:transparent;color:var(--txt);
+    font-family:inherit;font-size:16px;padding:8px 12px;outline:none;
+  }
+  .stats{display:flex;gap:28px;margin-top:30px;flex-wrap:wrap}
+  .stat b{display:block;font-size:26px;font-weight:900;color:var(--brand)}
+  .stat span{color:var(--muted);font-size:14px}
+
+  .hero-art{position:relative}
+  .hero-art .blob{
+    position:absolute;inset:-20px;border-radius:40px;
+    background:conic-gradient(from 180deg,rgba(34,197,94,.25),rgba(56,189,248,.18),rgba(167,139,250,.2),rgba(34,197,94,.25));
+    filter:blur(30px);opacity:.7;
+  }
+  .map-card{
+    position:relative;background:var(--card);border:1px solid var(--line);
+    border-radius:26px;padding:18px;box-shadow:var(--shadow);
+  }
+  .map-card img{border-radius:18px}
+  .pin{
+    position:absolute;width:34px;height:34px;border-radius:50%;
+    background:var(--brand);border:3px solid #14532d;display:grid;place-items:center;
+    font-size:15px;box-shadow:0 0 0 6px rgba(34,197,94,.25);animation:bounce 2.4s infinite;
+  }
+  .pin.b{background:var(--blue);border-color:#075985;box-shadow:0 0 0 6px rgba(56,189,248,.22);animation-delay:.6s}
+  .pin.c{background:var(--violet);border-color:#4c1d95;box-shadow:0 0 0 6px rgba(167,139,250,.22);animation-delay:1.2s}
+  @keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+
+  /* ===== Section ===== */
+  section{max-width:1200px;margin:auto;padding:40px 20px}
+  .sec-head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:24px;flex-wrap:wrap}
+  .sec-head h2{font-size:30px;font-weight:900;margin:0}
+  .sec-head p{color:var(--muted);margin:6px 0 0}
+
+  .filters{display:flex;gap:10px;flex-wrap:wrap}
+  .chip{
+    background:var(--card);border:1px solid var(--line);color:var(--muted);
+    padding:8px 16px;border-radius:999px;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;transition:.2s;
+  }
+  .chip:hover{color:var(--txt)}
+  .chip.on{background:linear-gradient(135deg,var(--brand),var(--brand-2));color:#06210f;border-color:transparent}
+
+  /* =====================================================
+     Mission Cards — محسّنة
+     ===================================================== */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:22px}
+
+  .card{
+    position:relative;overflow:hidden;
+    background:linear-gradient(160deg,var(--card) 0%, #2a2a2a 100%);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    box-shadow:0 6px 18px rgba(0,0,0,.35);
+    transition:transform .28s cubic-bezier(.2,.7,.3,1), box-shadow .28s, border-color .28s;
+    display:flex;flex-direction:column;
+  }
+  .card::before{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(600px 120px at 50% -40px, rgba(34,197,94,.18), transparent 70%);
+    opacity:0;transition:.3s;
+  }
+  .card:hover{transform:translateY(-8px);border-color:rgba(34,197,94,.45);box-shadow:0 22px 45px rgba(0,0,0,.55)}
+  .card:hover::before{opacity:1}
+
+  .thumb{position:relative;aspect-ratio:16/10;overflow:hidden;background:#1c1c1c}
+  .thumb img{width:100%;height:100%;object-fit:cover;transition:transform .5s ease}
+  .card:hover .thumb img{transform:scale(1.07)}
+  .thumb::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.55),transparent 55%)}
+
+  .ribbon{
+    position:absolute;top:12px;inset-inline-start:12px;z-index:2;
+    display:flex;gap:8px;
+  }
+  .tag{
+    font-size:12px;font-weight:800;padding:5px 11px;border-radius:999px;
+    backdrop-filter:blur(6px);background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.18);
+  }
+  .tag.hot{background:rgba(251,113,133,.9);color:#3f0d1a;border-color:transparent}
+  .tag.new{background:rgba(56,189,248,.9);color:#082f49;border-color:transparent}
+  .tag.done{background:rgba(34,197,94,.9);color:#052e16;border-color:transparent}
+
+  .reward{
+    position:absolute;bottom:12px;inset-inline-end:12px;z-index:2;
+    display:flex;align-items:center;gap:6px;
+    background:rgba(0,0,0,.62);border:1px solid rgba(245,196,81,.5);
+    color:var(--gold);font-weight:900;font-size:14px;padding:6px 12px;border-radius:12px;
+    backdrop-filter:blur(6px);
+  }
+
+  .body{padding:18px 18px 6px;flex:1}
+  .body h3{margin:0 0 8px;font-size:19px;font-weight:800;line-height:1.4}
+  .desc{margin:0;color:var(--muted);font-size:14.5px;min-height:44px}
+
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .pill{
+    display:inline-flex;align-items:center;gap:6px;
+    background:var(--card-2);border:1px solid var(--line);
+    color:#d4d4d4;font-size:12.5px;font-weight:600;padding:5px 11px;border-radius:10px;
+  }
+  .pill.easy{color:#86efac;border-color:rgba(134,239,172,.3)}
+  .pill.mid{color:#fcd34d;border-color:rgba(252,211,77,.3)}
+  .pill.hard{color:#fda4af;border-color:rgba(253,164,175,.3)}
+
+  .progress-wrap{padding:0 18px;margin-top:16px}
+  .progress-top{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:6px}
+  .bar{height:8px;border-radius:999px;background:#1e1e1e;overflow:hidden;border:1px solid var(--line)}
+  .fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--brand),#a3e635);transition:width .6s ease}
+
+  .foot{
+    display:flex;align-items:center;gap:12px;
+    padding:16px 18px;margin-top:16px;border-top:1px solid var(--line);
+    background:rgba(255,255,255,.02);
+  }
+  .avatars{display:flex}
+  .avatars img{
+    width:30px;height:30px;border-radius:50%;object-fit:cover;
+    border:2px solid var(--card);margin-inline-start:-8px;
+  }
+  .avatars img:first-child{margin:0}
+  .joined{font-size:13px;color:var(--muted)}
+  .join{
+    margin-inline-start:auto;background:transparent;border:1px solid var(--brand);
+    color:var(--brand);font-family:inherit;font-weight:800;font-size:14px;
+    padding:8px 18px;border-radius:12px;cursor:pointer;transition:.2s;
+  }
+  .join:hover{background:var(--brand);color:#06210f}
+
+  .pill.cat{color:#c4b5fd;border-color:rgba(196,181,253,.28)}
+  .cnt{color:var(--brand)}
+  .empty{
+    display:none;margin-top:26px;padding:40px 20px;text-align:center;
+    background:var(--card);border:1px dashed var(--line);border-radius:var(--radius);
+    color:var(--muted);font-size:16px;font-weight:700;
+  }
+  .joined b{color:var(--txt)}
+  .host{
+    display:inline-block;width:22px;height:22px;border-radius:50%;object-fit:cover;
+    vertical-align:-6px;margin-inline-start:4px;border:2px solid var(--card-2);
+  }
+  .join.ok{background:var(--brand);color:#06210f;border-color:var(--brand);cursor:default}
+
+  /* ===== Footer ===== */
+  footer{border-top:1px solid var(--line);margin-top:50px;padding:28px 20px;text-align:center;color:var(--muted);font-size:14px}
+
+  @media(max-width:900px){
+    .hero{grid-template-columns:1fr;padding-top:40px}
+    nav ul{display:none}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="nav">
+    <div class="logo"><span class="logo-mark">🧭</span> تجوّال</div>
+    <nav>
+      <ul>
+        <li><a href="#" class="active">الرئيسية</a></li>
+        <li><a href="#missions">المهمّات</a></li>
+        <li><a href="#">الخريطة</a></li>
+        <li><a href="#">لوحة الصدارة</a></li>
+      </ul>
+    </nav>
+    <div class="nav-actions">
+      <button class="btn btn-ghost">دخول</button>
+      <button class="btn btn-primary">إنشاء حساب</button>
+    </div>
+  </div>
+</header>
+
+<div class="hero">
+  <div>
+    <span class="badge">✨ أكثر من ١٢٠ مهمّة نشطة الآن</span>
+    <h1>اكتشف المدينة عبر <span>مهمّات تجوّال</span></h1>
+    <p class="lead">انضم إلى مهمّات قريبة منك، أنجزها مع أصدقائك، واجمع النقاط والميداليات في كل مكان تزوره.</p>
+    <div class="search">
+      <input id="q" type="text" placeholder="ابحث عن مهمّة أو حيّ أو معلم…" />
+      <button class="btn btn-primary">بحث</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>12K+</b><span>مستكشف نشط</span></div>
+      <div class="stat"><b>340</b><span>مهمّة مكتملة اليوم</span></div>
+      <div class="stat"><b>58</b><span>مدينة مغطّاة</span></div>
+    </div>
+  </div>
+  <div class="hero-art">
+    <div class="blob"></div>
+    <div class="map-card">
+      <img src="https://i.ibb.co/Ng3YjLbm/tajawwal-tajawwal-map.jpg" alt="خريطة المهمّات" />
+      <span class="pin" style="top:22%;inset-inline-start:18%">📍</span>
+      <span class="pin b" style="top:55%;inset-inline-start:62%">🎯</span>
+      <span class="pin c" style="top:34%;inset-inline-start:78%">⭐</span>
+    </div>
+  </div>
+</div>
+
+<section id="missions">
+  <div class="sec-head">
+    <div>
+      <h2>مهمّات قريبة منك</h2>
+      <p>اختر مهمّة وابدأ الرحلة — كل مهمّة لها مكافأة ومستوى صعوبة. <b id="count" class="cnt">0</b> مهمّة معروضة.</p>
+    </div>
+    <div class="filters">
+      <button class="chip on">الكل</button>
+      <button class="chip">ثقافة</button>
+      <button class="chip">مغامرة</button>
+      <button class="chip">رياضة</button>
+      <button class="chip">تطوّع</button>
+      <button class="chip">فوتوغرافيا</button>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+  <div id="empty" class="empty">لا توجد مهمّات مطابقة لبحثك حالياً 🧭</div>
+</section>
+
+<footer>© ٢٠٢٦ تجوّال — استكشف، أنجز، تصدّر القائمة.</footer>
+
+<script>
+  // الصور مستضافة على imgbb (تم رفعها عبر API imgbb)
+  const IMG = {
+    thumbs: {
+      "sunset-corniche": "https://i.ibb.co/bhfTzFZ/tajawwal-sunset-corniche.jpg",
+      "beach-clean":     "https://i.ibb.co/p6SYV4Lk/tajawwal-beach-clean.jpg",
+      "old-market":      "https://i.ibb.co/BHMfTrRJ/tajawwal-old-market.jpg",
+      "mountain-hike":   "https://i.ibb.co/zVcxNSWb/tajawwal-mountain-hike.jpg",
+      "local-food":      "https://i.ibb.co/Xf5wWj7q/tajawwal-local-food.jpg",
+      "night-cycle":     "https://i.ibb.co/DPgSC20J/tajawwal-night-cycle.jpg"
+    },
+    avatars: {
+      aisha:"https://i.ibb.co/0RB7tDFv/tajawwal-av-aisha.jpg",
+      dana:"https://i.ibb.co/MyYbtQLH/tajawwal-av-dana.jpg",
+      faisal:"https://i.ibb.co/ymRfgnkp/tajawwal-av-faisal.jpg",
+      huda:"https://i.ibb.co/B2SMfX3v/tajawwal-av-huda.jpg",
+      khalid:"https://i.ibb.co/vCJrfjcP/tajawwal-av-khalid.jpg",
+      lina:"https://i.ibb.co/LMp6pQx/tajawwal-av-lina.jpg",
+      maha:"https://i.ibb.co/sdZtyDz2/tajawwal-av-maha.jpg",
+      mansour:"https://i.ibb.co/MkDd57Cv/tajawwal-av-mansour.jpg",
+      noura:"https://i.ibb.co/ksgPzBTZ/tajawwal-av-noura.jpg",
+      omar:"https://i.ibb.co/NnL5tgFq/tajawwal-av-omar.jpg",
+      reem:"https://i.ibb.co/qFgzGR1V/tajawwal-av-reem.jpg",
+      sara:"https://i.ibb.co/wZzMdfyr/tajawwal-av-sara.jpg",
+      talal:"https://i.ibb.co/YBW7ch7J/tajawwal-av-talal.jpg",
+      yousef:"https://i.ibb.co/5WgxpcQF/tajawwal-av-yousef.jpg",
+      zaid:"https://i.ibb.co/67BsBRJH/tajawwal-av-zaid.jpg"
+    },
+    crew: {
+      "sunset-corniche": ["lina","omar","sara"],
+      "beach-clean":     ["faisal","maha","yousef"],
+      "old-market":      ["aisha","khalid","reem"],
+      "mountain-hike":   ["talal","dana","huda"],
+      "local-food":      ["noura","zaid","mansour"],
+      "night-cycle":     ["sara","faisal","lina"]
+    }
+  };
+
+  const missions = [
+    {t:"تصوير غروب الشمس من الكورنيش", d:"التقط أفضل صورة للغروب وارفعها قبل منتصف الليل لتحصل على مكافأتك.", cat:"فوتوغرافيا", img:"sunset-corniche", tag:"جديدة", tc:"new", reward:120, diff:"سهلة", dc:"easy", km:"2.4 كم", people:38, prog:64, time:"٣ ساعات", host:"lina"},
+    {t:"حملة تنظيف الشاطئ", d:"انضم للمتطوعين وساعد في تنظيف كيلومتر كامل من الشاطئ مع فريق البيئة.", cat:"تطوّع", img:"beach-clean", tag:"الأكثر طلباً", tc:"hot", reward:250, diff:"متوسطة", dc:"mid", km:"7.1 كم", people:96, prog:82, time:"يوم واحد", host:"faisal"},
+    {t:"جولة الأسواق القديمة", d:"زر ٥ محلات تراثية واحصل على ختم كل منها لتفتح شارة المستكشف.", cat:"ثقافة", img:"old-market", tag:"", tc:"", reward:180, diff:"سهلة", dc:"easy", km:"1.2 كم", people:54, prog:35, time:"ساعتان", host:"aisha"},
+    {t:"تسلّق جبل اللوز", d:"تحدّي رياضي للوصول للقمة مع تسجيل المسار والوقت عبر GPS.", cat:"مغامرة", img:"mountain-hike", tag:"مغلقة قريباً", tc:"new", reward:400, diff:"صعبة", dc:"hard", km:"14 كم", people:21, prog:18, time:"٦ ساعات", host:"talal"},
+    {t:"تذوّق أطباق محلية", d:"جرّب ٤ أطباق شعبية في مطعم واحد وقيّمها داخل التطبيق.", cat:"ثقافة", img:"local-food", tag:"", tc:"", reward:90, diff:"سهلة", dc:"easy", km:"3.5 كم", people:140, prog:91, time:"ساعة", host:"noura"},
+    {t:"رحلة الدراجات الليلية", d:"مسار آمن بطول ١٠ كم داخل الأحياء التاريخية بإضاءة كاملة.", cat:"رياضة", img:"night-cycle", tag:"مكتملة", tc:"done", reward:200, diff:"متوسطة", dc:"mid", km:"10 كم", people:73, prog:100, time:"٤ ساعات", host:"sara"},
+  ];
+
+  const grid = document.getElementById('grid');
+  grid.innerHTML = missions.map((m, i) => `
+    <article class="card">
+      <div class="thumb">
+        ${m.tag ? `<div class="ribbon"><span class="tag ${m.tc}">${m.tag}</span></div>` : ''}
+        <img src="${IMG.thumbs[m.img]}" alt="${m.t}" loading="lazy"/>
+        <div class="reward">🪙 ${m.reward} نقطة</div>
+      </div>
+      <div class="body">
+        <h3>${m.t}</h3>
+        <p class="desc">${m.d}</p>
+        <div class="meta">
+          <span class="pill ${m.dc}">⚑ ${m.diff}</span>
+          <span class="pill">📍 ${m.km}</span>
+          <span class="pill">⏱ ${m.time}</span>
+          <span class="pill cat">🏷 ${m.cat}</span>
+        </div>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-top"><span>نسبة الإنجاز</span><span>${m.prog}%</span></div>
+        <div class="bar"><div class="fill" style="width:${m.prog}%"></div></div>
+      </div>
+      <div class="foot">
+        <div class="avatars">
+          ${IMG.crew[m.img].map(n => `<img src="${IMG.avatars[n]}" alt="${n}" title="${n}">`).join('')}
+        </div>
+        <span class="joined"><b>${m.people}</b> مشارك · المضيف <img class="host" src="${IMG.avatars[m.host]}" alt="${m.host}"/></span>
+        <button class="join" data-id="${i}">انضم</button>
+      </div>
+    </article>
+  `).join('');
+
+  // فلاتر التصنيفات
+  let activeCat = 'الكل';
+  function applyFilters(){
+    const v = document.getElementById('q').value.trim();
+    let shown = 0;
+    document.querySelectorAll('.card').forEach((c,i) => {
+      const m = missions[i];
+      const okCat  = activeCat === 'الكل' || m.cat === activeCat;
+      const okText = !v || m.t.includes(v) || m.d.includes(v) || m.cat.includes(v);
+      const vis = okCat && okText;
+      c.style.display = vis ? '' : 'none';
+      if (vis) shown++;
+    });
+    document.getElementById('count').textContent = shown;
+    document.getElementById('empty').style.display = shown ? 'none' : 'block';
+  }
+  document.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => {
+    document.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+    ch.classList.add('on');
+    activeCat = ch.textContent.trim();
+    applyFilters();
+  }));
+  document.getElementById('q').addEventListener('input', applyFilters);
+  applyFilters();
+
+  // زر الانضمام
+  grid.addEventListener('click', e => {
+    const b = e.target.closest('.join'); if(!b) return;
+    const m = missions[+b.dataset.id];
+    b.textContent = '✓ تم الانضمام'; b.classList.add('ok'); b.disabled = true;
+    m.people++; m.prog = Math.min(100, m.prog + 3);
+    b.closest('.card').querySelector('.joined b').textContent = m.people;
+    b.closest('.card').querySelector('.fill').style.width = m.prog + '%';
+  });
+</script>
+</body>
+</html>
