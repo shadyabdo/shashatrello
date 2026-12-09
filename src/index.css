@@ -1,1 +1,63 @@
 @import "tailwindcss";
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+  }
+}
+
+@layer components {
+  .trello-board-bg {
+    background: linear-gradient(135deg, #0079bf 0%, #5067c5 50%, #7c4dff 100%);
+  }
+  
+  .board-card {
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  
+  .board-card:hover {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  }
+  
+  .column-container {
+    background: #ebecf0;
+    border-radius: 12px;
+    min-width: 272px;
+    max-width: 272px;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 140px);
+  }
+  
+  .drag-overlay {
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+    transform: rotate(3deg);
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: #c1c1c1;
+    border-radius: 3px;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background: #a0a0a0;
+  }
+}
