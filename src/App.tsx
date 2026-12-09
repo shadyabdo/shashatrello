@@ -51,11 +51,43 @@ import {
   AlertTriangle,
   RefreshCw,
   Upload,
+  Eye,
+  Users,
+  Shield,
+  Lock,
+  LogOut,
+  Building2,
+  Phone,
+  Hash,
+  Copy,
+  Pin,
+  UserCheck,
+  UserPlus,
+  Search,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { v4 as uuidv4 } from 'uuid';
 import confetti from 'canvas-confetti';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  auth,
+  BOOTSTRAP_ADMIN_EMAIL,
+  EMPTY_VISIBILITY,
+  FIXED_CLIENTS_BOARD_ID,
+  isClientsBoard,
+  generateNextClientCode,
+  ensureFixedClientsBoardInFirestore,
+  resolveWorkspaceSession,
+  signOutUser,
+  canUserSeeColumn,
+  computeCardVisibleTo,
+  syncWorkspaceVisibility,
+  subscribeDepartments,
+  subscribeManagedUsers,
+  subscribeUserInvites,
+  subscribeUserNotifications,
+  sendNotificationInFirestore,
+  updateCardVisibilityInFirestore,
   subscribeBoards,
   subscribeBoardCards,
   createBoardInFirestore,
@@ -68,9 +100,27 @@ import {
   moveCardAcrossBoardsInFirestore,
   importLocalBoardsToFirestore,
   getBoardCardsCount,
+  type BoardKind,
+  type DepartmentRecord,
+  type ManagedUserRecord,
+  type UserInviteRecord,
+  type NotificationRecord,
+  type VisibilityConfig,
+  type VisibilityMode,
+  type ColumnMeta,
+  type UserPermissions,
+  type WorkspaceSession,
   type FirestoreBoardRecord,
   type FirestoreCardRecord,
 } from './firebase';
+import {
+  AuthScreen,
+  NotificationsBell,
+  VisibilityControlModal,
+  UsersBoardModal,
+  UserHeaderBadge,
+  DEPT_COLORS,
+} from './AdminWorkspace';
 
 const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -389,6 +439,8 @@ function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () 
 export interface Card {
   id: string;
   title: string;
+  clientCode?: string;
+  clientPhone?: string;
   description?: string;
   imageUrl?: string;
   dueDate?: string;
@@ -396,6 +448,12 @@ export interface Card {
   checklist?: { id: string; text: string; done: boolean }[];
   subCards?: Card[]; // Recursive nested cards! Supports cards inside cards inside cards
   completed?: boolean;
+  visibilityMode?: VisibilityMode;
+  allowedDepartmentIds?: string[];
+  deniedDepartmentIds?: string[];
+  allowedUserIds?: string[];
+  deniedUserIds?: string[];
+  visibleTo?: string[];
   createdAt: string;
 }
 
@@ -420,13 +478,27 @@ export const PRIORITY_META: Record<'low' | 'medium' | 'high', { label: string; c
 export interface Column {
   id: string;
   title: string;
+  departmentId?: string;
+  visibilityMode?: VisibilityMode;
+  allowedDepartmentIds?: string[];
+  deniedDepartmentIds?: string[];
+  allowedUserIds?: string[];
+  deniedUserIds?: string[];
   cards: Card[];
 }
 
 export interface Board {
   id: string;
   title: string;
+  boardKind?: BoardKind;
+  isFixed?: boolean;
   columns: Column[];
+  visibilityMode?: VisibilityMode;
+  allowedDepartmentIds?: string[];
+  deniedDepartmentIds?: string[];
+  allowedUserIds?: string[];
+  deniedUserIds?: string[];
+  visibleTo?: string[];
   createdAt: string;
 }
 
@@ -717,6 +789,7 @@ function BoardSwitcherModal({
             <div className="space-y-2 max-h-[55vh] overflow-y-auto scrollbar-thin pl-1">
               {boards.map((b) => {
                 const isCurrent = b.id === currentBoardId;
+                const isClients = isClientsBoard(b);
                 const totalCards = b.columns.reduce((acc, col) => acc + col.cards.length, 0);
                 return (
                   <button
@@ -729,21 +802,31 @@ function BoardSwitcherModal({
                     className={`w-full text-right p-3.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
                       isCurrent
                         ? 'bg-blue-600/15 border-blue-500/50 text-white'
+                        : isClients
+                        ? 'bg-[#1F1F1F] hover:bg-[#303030] border-amber-500/35 hover:border-amber-400/60 text-gray-200'
                         : 'bg-[#1F1F1F] hover:bg-[#303030] border-[#383838] hover:border-[#555555] text-gray-200'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
                         className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${
-                          isCurrent ? 'bg-blue-400' : 'bg-gray-500'
+                          isCurrent ? 'bg-blue-400' : isClients ? 'bg-amber-400' : 'bg-gray-500'
                         }`}
                       />
                       <div className="min-w-0">
-                        <div className="font-bold text-sm truncate">{b.title}</div>
+                        <div className="font-bold text-sm truncate flex items-center gap-2">
+                          <span>{b.title}</span>
+                          {isClients && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35">
+                              <Pin className="w-2.5 h-2.5" />
+                              ثابت
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-gray-400 flex items-center gap-2 mt-0.5">
                           <span>{b.columns.length} قوائم</span>
                           <span>·</span>
-                          <span>{totalCards} مهام</span>
+                          <span>{isClients ? `${totalCards} عملاء` : `${totalCards} مهام`}</span>
                         </div>
                       </div>
                     </div>
@@ -752,6 +835,8 @@ function BoardSwitcherModal({
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-300 border border-blue-500/40 flex-shrink-0">
                         <Check className="w-3 h-3" />
                         الحالي
+                      </span>
+                    ) : null}
                       </span>
                     ) : (
                       <ArrowLeft className="w-4 h-4 text-gray-400 flex-shrink-0" />
@@ -1067,6 +1152,7 @@ function SortableSubCardItem({
 function TaskDetailsPage({
   card,
   boardTitle,
+  isClients,
   columnTitle,
   path,
   onUpdateCard,
@@ -1076,9 +1162,20 @@ function TaskDetailsPage({
   onBack,
   allColumns,
   onMoveToColumn,
+  isAdmin,
+  permissions,
+  currentProfile,
+  departments,
+  users,
+  notifications,
+  boardVisibility,
+  columnMeta,
+  onUpdateCardVisibility,
+  onSignOut,
 }: {
   card: Card;
   boardTitle: string;
+  isClients?: boolean;
   columnTitle: string;
   path: Card[];
   onUpdateCard: (updates: Partial<Card>) => void;
@@ -1088,8 +1185,20 @@ function TaskDetailsPage({
   onBack: () => void;
   allColumns: { id: string; title: string }[];
   onMoveToColumn: (targetColumnId: string) => void;
+  isAdmin: boolean;
+  permissions: UserPermissions;
+  currentProfile: ManagedUserRecord;
+  departments: DepartmentRecord[];
+  users: ManagedUserRecord[];
+  notifications: NotificationRecord[];
+  boardVisibility: VisibilityConfig;
+  columnMeta?: ColumnMeta;
+  onUpdateCardVisibility?: (nextVis: VisibilityConfig, notifyUsers?: boolean) => void;
+  onSignOut: () => void;
 }) {
   const [editTitle, setEditTitle] = useState(card.title);
+  const [editPhone, setEditPhone] = useState(card.clientPhone || '');
+  const [copiedField, setCopiedField] = useState<'code' | 'phone' | null>(null);
   const [editDesc, setEditDesc] = useState(card.description || '');
   const [descEditing, setDescEditing] = useState(false);
   const [newSubCardTitle, setNewSubCardTitle] = useState('');
@@ -1100,6 +1209,12 @@ function TaskDetailsPage({
   const [showPresetCovers, setShowPresetCovers] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isPageDragOver, setIsPageDragOver] = useState(false);
+  const [showVisibilityModal, setShowVisibilityModal] = useState(false);
+
+  const canEdit = isAdmin || permissions.canEditCards;
+  const canCreate = isAdmin || permissions.canCreateCards;
+  const canMove = isAdmin || permissions.canMoveCards;
+  const canDelete = isAdmin || permissions.canDeleteCards;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -1114,9 +1229,24 @@ function TaskDetailsPage({
 
   useEffect(() => {
     setEditTitle(card.title);
+    setEditPhone(card.clientPhone || '');
     setEditDesc(card.description || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [card.id]);
+  }, [card.id, card.clientPhone]);
+
+  const handleCopyClientField = (value: string, field: 'code' | 'phone') => {
+    if (!value) return;
+    navigator.clipboard?.writeText(value).catch(() => undefined);
+    setCopiedField(field);
+    window.setTimeout(() => setCopiedField(null), 1500);
+  };
+
+  const handleSavePhone = () => {
+    const clean = editPhone.trim();
+    if (clean !== (card.clientPhone || '')) {
+      onUpdateCard({ clientPhone: clean || undefined });
+    }
+  };
 
   const handleProcessFile = async (file: File | Blob) => {
     setIsUploading(true);
@@ -1335,25 +1465,42 @@ function TaskDetailsPage({
 
         {/* Right: Quick State Actions */}
         <div className="flex items-center gap-2 flex-shrink-0">
-          <button
-            onClick={handleToggleComplete}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all ${
-              card.completed
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30'
-                : 'bg-[#303030] text-gray-200 hover:text-white border border-[#444444] hover:bg-[#3A3A3A]'
-            }`}
-          >
-            <Check className={`w-4 h-4 ${card.completed ? 'text-emerald-400' : 'text-gray-400'}`} />
-            <span>{card.completed ? 'مكتملة بنجاح' : 'تعيين كمكتملة'}</span>
-          </button>
+          {canEdit && (
+            <button
+              onClick={handleToggleComplete}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all ${
+                card.completed
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30'
+                  : 'bg-[#303030] text-gray-200 hover:text-white border border-[#444444] hover:bg-[#3A3A3A]'
+              }`}
+            >
+              <Check className={`w-4 h-4 ${card.completed ? 'text-emerald-400' : 'text-gray-400'}`} />
+              <span>{card.completed ? 'مكتملة بنجاح' : 'تعيين كمكتملة'}</span>
+            </button>
+          )}
 
-          <button
-            onClick={onDeleteCard}
-            className="p-2 rounded-xl text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 border border-rose-500/30 transition-colors"
-            title="حذف المهمة"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          {canDelete && (
+            <button
+              onClick={onDeleteCard}
+              className="p-2 rounded-xl text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 border border-rose-500/30 transition-colors"
+              title="حذف المهمة"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+
+          <NotificationsBell
+            notifications={notifications}
+            isAdmin={isAdmin}
+            users={users}
+            departments={departments}
+          />
+          <UserHeaderBadge
+            profile={currentProfile}
+            isAdmin={isAdmin}
+            departments={departments}
+            onSignOut={onSignOut}
+          />
         </div>
       </header>
 
@@ -1443,22 +1590,26 @@ function TaskDetailsPage({
                 <input
                   type="checkbox"
                   checked={!!card.completed}
+                  disabled={!canEdit}
                   onChange={handleToggleComplete}
-                  className="mt-2 w-5 h-5 accent-emerald-500 cursor-pointer rounded"
+                  className="mt-2 w-5 h-5 accent-emerald-500 cursor-pointer rounded disabled:opacity-50"
                 />
                 <div className="flex-1">
                   <input
                     ref={titleInputRef}
                     value={editTitle}
+                    readOnly={!canEdit}
                     onChange={(e) => setEditTitle(e.target.value)}
-                    onBlur={saveTitle}
+                    onBlur={() => {
+                      if (canEdit) saveTitle();
+                    }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (e.key === 'Enter' && canEdit) {
                         saveTitle();
                         titleInputRef.current?.blur();
                       }
                     }}
-                    placeholder="عنوان المهمة..."
+                    placeholder={isClients && path.length === 1 ? 'اسم العميل...' : 'عنوان المهمة...'}
                     className={`w-full text-xl sm:text-2xl font-bold bg-transparent text-white border-b border-transparent focus:border-blue-500 focus:outline-none transition-colors py-1 ${
                       card.completed ? 'line-through text-gray-400' : ''
                     }`}
@@ -1467,6 +1618,102 @@ function TaskDetailsPage({
               </div>
             </div>
 
+            {/* Client Details Section (for Clients board or cards with client info) */}
+            {(isClients || card.clientCode || card.clientPhone) && path.length === 1 && (
+              <section className="bg-[#262626] border border-amber-500/35 rounded-2xl p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <UserCheck className="w-4 h-4 text-amber-400" />
+                    <span>بيانات العميل</span>
+                  </h3>
+                  {card.clientCode && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopyClientField(card.clientCode || '', 'code')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold transition-colors"
+                      title="نسخ كود العميل"
+                    >
+                      <Hash className="w-3.5 h-3.5" />
+                      <span>{card.clientCode}</span>
+                      {copiedField === 'code' ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3 opacity-80" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-gray-400 mb-1.5">
+                      كود العميل (تلقائي)
+                    </label>
+                    <div className="flex items-center justify-between px-3 py-2.5 bg-[#1C1C1C] border border-[#3C3C3C] rounded-xl text-sm font-mono text-amber-300">
+                      <span>{card.clientCode || 'غير معين'}</span>
+                      {card.clientCode && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyClientField(card.clientCode || '', 'code')}
+                          className="text-gray-400 hover:text-white transition-colors"
+                          title="نسخ الكود"
+                        >
+                          {copiedField === 'code' ? (
+                            <Check className="w-4 h-4 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-4 h-4" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-gray-400 mb-1.5">
+                      رقم تليفون العميل
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <Phone className="w-4 h-4 text-gray-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="tel"
+                          value={editPhone}
+                          readOnly={!canEdit}
+                          onChange={(e) => setEditPhone(e.target.value)}
+                          onBlur={() => {
+                            if (canEdit) handleSavePhone();
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && canEdit) {
+                              handleSavePhone();
+                              (e.target as HTMLInputElement).blur();
+                            }
+                          }}
+                          placeholder="أدخل رقم تليفون العميل..."
+                          dir="ltr"
+                          className="w-full pr-9 pl-3 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white font-mono placeholder-gray-500 focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      {editPhone.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyClientField(editPhone.trim(), 'phone')}
+                          className="p-2.5 bg-[#1C1C1C] hover:bg-[#333333] border border-[#444444] rounded-xl text-gray-300 hover:text-white transition-colors"
+                          title="نسخ رقم التليفون"
+                        >
+                          {copiedField === 'phone' ? (
+                            <Check className="w-4 h-4 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-4 h-4" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
             {/* Description Section */}
             <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6">
               <div className="flex items-center justify-between mb-3">
@@ -1474,7 +1721,7 @@ function TaskDetailsPage({
                   <FileText className="w-4 h-4 text-blue-400" />
                   الوصف
                 </h3>
-                {!descEditing && (
+                {!descEditing && canEdit && (
                   <button
                     onClick={() => setDescEditing(true)}
                     className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 font-medium"
@@ -1486,7 +1733,7 @@ function TaskDetailsPage({
               </div>
 
               <AnimatePresence mode="wait" initial={false}>
-                {descEditing ? (
+                {descEditing && canEdit ? (
                   <motion.div
                     key="desc-editor"
                     initial={{ opacity: 0, y: -4 }}
@@ -1528,14 +1775,18 @@ function TaskDetailsPage({
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.16 }}
-                    onClick={() => setDescEditing(true)}
-                    className={`min-h-[70px] p-4 rounded-xl text-sm leading-relaxed cursor-pointer transition-colors ${
+                    onClick={() => {
+                      if (canEdit) setDescEditing(true);
+                    }}
+                    className={`min-h-[70px] p-4 rounded-xl text-sm leading-relaxed transition-colors ${
+                      canEdit ? 'cursor-pointer' : ''
+                    } ${
                       card.description
                         ? 'bg-[#1C1C1C] text-gray-200 hover:bg-[#222222] border border-[#333333] whitespace-pre-wrap'
                         : 'bg-[#1C1C1C]/60 text-gray-400 hover:bg-[#202020] hover:text-gray-300 border border-dashed border-[#444444]'
                     }`}
                   >
-                    {card.description || 'انقر هنا لإضافة تفاصيل ووصف لهذه المهمة...'}
+                    {card.description || (canEdit ? 'انقر هنا لإضافة تفاصيل ووصف لهذه المهمة...' : 'لا يوجد وصف لهذه المهمة.')}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -1577,22 +1828,24 @@ function TaskDetailsPage({
               )}
 
               {/* Add Sub-Card Input Form */}
-              <form onSubmit={handleAddSubCard} className="flex gap-2">
-                <input
-                  value={newSubCardTitle}
-                  onChange={(e) => setNewSubCardTitle(e.target.value)}
-                  placeholder="أدخل عنوان كارت فرعي جديد ثم اضغط Enter..."
-                  className="flex-1 p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                />
-                <button
-                  type="submit"
-                  disabled={!newSubCardTitle.trim()}
-                  className="px-4 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 flex-shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>إضافة كارت</span>
-                </button>
-              </form>
+              {canCreate && (
+                <form onSubmit={handleAddSubCard} className="flex gap-2">
+                  <input
+                    value={newSubCardTitle}
+                    onChange={(e) => setNewSubCardTitle(e.target.value)}
+                    placeholder="أدخل عنوان كارت فرعي جديد ثم اضغط Enter..."
+                    className="flex-1 p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newSubCardTitle.trim()}
+                    className="px-4 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 flex-shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>إضافة كارت</span>
+                  </button>
+                </form>
+              )}
 
               {/* Sub-cards list with Drag and Drop */}
               <AnimatePresence mode="wait" initial={false}>
@@ -1763,8 +2016,9 @@ function TaskDetailsPage({
               </h4>
               <select
                 value={allColumns.find((c) => c.title === columnTitle)?.id || ''}
+                disabled={!canMove}
                 onChange={(e) => onMoveToColumn(e.target.value)}
-                className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
+                className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
               >
                 {allColumns.map((col) => (
                   <option key={col.id} value={col.id} className="bg-[#262626]">
@@ -1773,6 +2027,34 @@ function TaskDetailsPage({
                 ))}
               </select>
             </div>
+
+            {/* Admin Card Visibility Control */}
+            {isAdmin && path.length === 1 && onUpdateCardVisibility && (
+              <div className="bg-[#262626] border border-purple-500/30 rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>من يرى هذا الكرت</span>
+                  </h4>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-[#1C1C1C] border border-[#3C3C3C] text-gray-300">
+                    {card.visibilityMode === 'restricted' ? 'مقيّد' : 'على مستوى السيستم'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-400 leading-relaxed">
+                  {card.visibilityMode === 'restricted'
+                    ? `مسموح لـ ${card.allowedDepartmentIds?.length || 0} أقسام و ${card.allowedUserIds?.length || 0} مستخدمين.`
+                    : `يرى الجميع ما عدا ${card.deniedDepartmentIds?.length || 0} أقسام و ${card.deniedUserIds?.length || 0} مستخدمين.`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowVisibilityModal(true)}
+                  className="w-full py-2 px-3 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-200 text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>تحديد من يرى / لا يرى</span>
+                </button>
+              </div>
+            )}
 
             {/* Priority Selector */}
             <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3">
@@ -2004,10 +2286,39 @@ function TaskDetailsPage({
                   {card.completed ? 'مكتملة' : 'قيد العمل'}
                 </span>
               </div>
+              {!canCreate && !canEdit && (
+                <div className="pt-2 border-t border-[#343434] text-[11px] text-amber-300 flex items-center gap-1.5">
+                  <Lock className="w-3 h-3" />
+                  <span>صلاحيتك لهذه البطاقة: عرض فقط</span>
+                </div>
+              )}
             </div>
           </aside>
         </div>
       </main>
+
+      {isAdmin && onUpdateCardVisibility && (
+        <VisibilityControlModal
+          isOpen={showVisibilityModal}
+          targetType="card"
+          targetTitle={card.title}
+          initialVisibility={{
+            visibilityMode: card.visibilityMode === 'restricted' ? 'restricted' : 'system',
+            allowedDepartmentIds: card.allowedDepartmentIds || [],
+            deniedDepartmentIds: card.deniedDepartmentIds || [],
+            allowedUserIds: card.allowedUserIds || [],
+            deniedUserIds: card.deniedUserIds || [],
+          }}
+          boardVisibility={boardVisibility}
+          columnMeta={columnMeta}
+          departments={departments}
+          users={users}
+          onSave={(nextVis, _colDept, notify) => {
+            onUpdateCardVisibility(nextVis, notify);
+          }}
+          onClose={() => setShowVisibilityModal(false)}
+        />
+      )}
     </div>
   );
 }
@@ -2026,6 +2337,9 @@ function SortableCard({
   boards,
   currentBoardId,
   isAnyDragActive,
+  isAdmin,
+  permissions,
+  onOpenVisibility,
 }: {
   card: Card;
   onDelete: (cardId: string, columnId: string) => void;
@@ -2037,6 +2351,9 @@ function SortableCard({
   boards: Board[];
   currentBoardId: string;
   isAnyDragActive: boolean;
+  isAdmin: boolean;
+  permissions: UserPermissions;
+  onOpenVisibility?: (card: Card, columnId: string) => void;
 }) {
   const [showMoveModal, setShowMoveModal] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -2046,6 +2363,11 @@ function SortableCard({
 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const cardFileInputRef = useRef<HTMLInputElement>(null);
+
+  const canEdit = isAdmin || permissions.canEditCards;
+  const canCreate = isAdmin || permissions.canCreateCards;
+  const canMove = isAdmin || permissions.canMoveCards;
+  const canDelete = isAdmin || permissions.canDeleteCards;
 
   const handleCardImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2090,6 +2412,7 @@ function SortableCard({
     isDragging,
   } = useSortable({
     id: card.id,
+    disabled: !canMove,
     data: { type: 'card', card, columnId },
   });
 
@@ -2221,12 +2544,14 @@ function SortableCard({
               <input
                 type="checkbox"
                 checked={!!card.completed}
+                disabled={!canEdit}
                 onChange={(e) => {
                   e.stopPropagation();
+                  if (!canEdit) return;
                   onUpdateCard(card.id, columnId, { completed: !card.completed });
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="mt-0.5 w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
+                className="mt-0.5 w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0 disabled:opacity-50"
                 title="تعيين كمكتمل"
               />
 
@@ -2242,6 +2567,15 @@ function SortableCard({
 
                 {/* Badges / Metadata Strip */}
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                  {isAdmin &&
+                    (card.visibilityMode === 'restricted' ||
+                      (card.deniedUserIds?.length || 0) > 0 ||
+                      (card.deniedDepartmentIds?.length || 0) > 0) && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border bg-purple-500/20 text-purple-300 border-purple-500/40">
+                        <Lock className="w-2.5 h-2.5" />
+                        صلاحيات مخصصة
+                      </span>
+                    )}
                   {card.priority && (
                     <span
                       className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}
@@ -2309,62 +2643,85 @@ function SortableCard({
 
               {/* Quick Action Buttons on Hover */}
               <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                <input
-                  ref={cardFileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleCardImageUpload}
-                />
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    cardFileInputRef.current?.click();
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  disabled={isUploadingImage}
-                  className="p-1 hover:bg-[#444444] text-gray-300 hover:text-emerald-400 rounded-md transition-colors"
-                  title="إرفاق صورة للمهمة"
-                >
-                  {isUploadingImage ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
-                  ) : (
-                    <ImagePlus className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowQuickAddSub(!showQuickAddSub);
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
-                  title="إضافة كارت فرعي بالداخل"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMoveModal(true);
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
-                  title="نقل إلى قائمة أو لوحة أخرى"
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(card.id, columnId);
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  className="p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-md transition-colors"
-                  title="حذف"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                {isAdmin && onOpenVisibility && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenVisibility(card, columnId);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="p-1 hover:bg-purple-500/20 text-gray-300 hover:text-purple-300 rounded-md transition-colors"
+                    title="تحديد من يرى الكرت (على مستوى القسم والمستخدم)"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {canEdit && (
+                  <>
+                    <input
+                      ref={cardFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleCardImageUpload}
+                    />
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        cardFileInputRef.current?.click();
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      disabled={isUploadingImage}
+                      className="p-1 hover:bg-[#444444] text-gray-300 hover:text-emerald-400 rounded-md transition-colors"
+                      title="إرفاق صورة للمهمة"
+                    >
+                      {isUploadingImage ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
+                      ) : (
+                        <ImagePlus className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </>
+                )}
+                {canCreate && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowQuickAddSub(!showQuickAddSub);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
+                    title="إضافة كارت فرعي بالداخل"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {canMove && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowMoveModal(true);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
+                    title="نقل إلى قائمة أو لوحة أخرى"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDelete(card.id, columnId);
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-md transition-colors"
+                    title="حذف"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2559,6 +2916,11 @@ function DroppableColumn({
   boards,
   currentBoardId,
   isAnyDragActive,
+  isAdmin,
+  permissions,
+  departments,
+  onOpenColumnVisibility,
+  onOpenCardVisibility,
 }: {
   column: Column;
   onAddCard: (columnId: string, title: string) => void;
@@ -2572,6 +2934,11 @@ function DroppableColumn({
   boards: Board[];
   currentBoardId: string;
   isAnyDragActive: boolean;
+  isAdmin: boolean;
+  permissions: UserPermissions;
+  departments: DepartmentRecord[];
+  onOpenColumnVisibility?: (col: Column) => void;
+  onOpenCardVisibility?: (card: Card, columnId: string) => void;
 }) {
   const [isAdding, setIsAdding] = useState(false);
   const [newCardTitle, setNewCardTitle] = useState('');
@@ -2579,6 +2946,11 @@ function DroppableColumn({
   const [editColumnTitle, setEditColumnTitle] = useState(column.title);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const columnTitleInputRef = useRef<HTMLInputElement>(null);
+
+  const canCreate = isAdmin || permissions.canCreateCards;
+  const linkedDept = column.departmentId
+    ? departments.find((d) => d.id === column.departmentId)
+    : undefined;
 
   useEffect(() => {
     if (isEditingTitle && columnTitleInputRef.current) {
@@ -2608,6 +2980,7 @@ function DroppableColumn({
     isDragging: isColumnDragging,
   } = useSortable({
     id: column.id,
+    disabled: !isAdmin,
     data: { type: 'column', column },
   });
 
@@ -2658,15 +3031,19 @@ function DroppableColumn({
         transition={{ duration: 0.26, ease: SMOOTH_EASE }}
         className="column-container group/col"
       >
-        {/* Column Header (Drag Handle) */}
+        {/* Column Header (Drag Handle for Admin) */}
         <div
-          {...colAttributes}
-          {...colListeners}
-          className="p-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[#363636] cursor-grab active:cursor-grabbing select-none"
+          {...(isAdmin ? colAttributes : {})}
+          {...(isAdmin ? colListeners : {})}
+          className={`p-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[#363636] select-none ${
+            isAdmin ? 'cursor-grab active:cursor-grabbing' : ''
+          }`}
         >
           <div className="flex items-center gap-1.5 flex-1 min-w-0">
-            <GripVertical className="w-4 h-4 text-gray-500 group-hover/col:text-gray-300 transition-colors flex-shrink-0" />
-            {isEditingTitle ? (
+            {isAdmin && (
+              <GripVertical className="w-4 h-4 text-gray-500 group-hover/col:text-gray-300 transition-colors flex-shrink-0" />
+            )}
+            {isEditingTitle && isAdmin ? (
               <input
                 ref={columnTitleInputRef}
                 value={editColumnTitle}
@@ -2683,30 +3060,59 @@ function DroppableColumn({
                 className="flex-1 min-w-0 bg-[#1C1C1C] text-white px-2 py-1 rounded-lg text-sm font-bold border border-blue-500 focus:outline-none"
               />
             ) : (
-              <h3
-                onClick={() => setIsEditingTitle(true)}
-                onPointerDown={(e) => e.stopPropagation()}
-                className="font-bold text-sm text-white cursor-pointer hover:text-blue-300 px-1 -mx-1 rounded transition-colors truncate"
-                title="انقر لتعديل اسم القائمة"
-              >
-                {column.title}
-              </h3>
+              <div className="min-w-0 flex-1">
+                <h3
+                  onClick={() => {
+                    if (isAdmin) setIsEditingTitle(true);
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className={`font-bold text-sm text-white px-1 -mx-1 rounded transition-colors truncate ${
+                    isAdmin ? 'cursor-pointer hover:text-blue-300' : ''
+                  }`}
+                  title={isAdmin ? 'انقر لتعديل اسم القائمة' : column.title}
+                >
+                  {column.title}
+                </h3>
+                {linkedDept && (
+                  <span
+                    className={`inline-flex items-center gap-1 mt-1 text-[10px] px-1.5 py-0.2 rounded border ${
+                      (DEPT_COLORS[linkedDept.color] || DEPT_COLORS.blue).badge
+                    }`}
+                  >
+                    <Building2 className="w-2.5 h-2.5" />
+                    {linkedDept.name}
+                  </span>
+                )}
+              </div>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 flex-shrink-0">
+          <div className="flex items-center gap-1 flex-shrink-0">
             <span className="text-xs text-gray-300 bg-[#333333] border border-[#444444] px-2.5 py-0.5 rounded-full font-mono font-medium">
               {column.cards.length}
             </span>
-            <button
-              type="button"
-              onClick={() => onDeleteColumn(column.id)}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="opacity-0 group-hover/col:opacity-100 p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
-              title="حذف القائمة"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            {isAdmin && onOpenColumnVisibility && (
+              <button
+                type="button"
+                onClick={() => onOpenColumnVisibility(column)}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="p-1 hover:bg-purple-500/20 text-gray-400 hover:text-purple-300 rounded-lg transition-all"
+                title="تحديد القسم وصلاحيات رؤية هذه القائمة"
+              >
+                <Eye className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onDeleteColumn(column.id)}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="opacity-0 group-hover/col:opacity-100 p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
+                title="حذف القائمة"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -2735,6 +3141,9 @@ function DroppableColumn({
                   boards={boards}
                   currentBoardId={currentBoardId}
                   isAnyDragActive={isAnyDragActive}
+                  isAdmin={isAdmin}
+                  permissions={permissions}
+                  onOpenVisibility={onOpenCardVisibility}
                 />
               ))}
             </AnimatePresence>
@@ -2756,74 +3165,89 @@ function DroppableColumn({
         </div>
 
         {/* Add Card Footer */}
-        <div className="p-3 pt-1 border-t border-[#333333]">
-          <AnimatePresence mode="wait" initial={false}>
-            {isAdding ? (
-              <motion.div
-                key="add-card-form"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.2, ease: SMOOTH_EASE }}
-                className="overflow-hidden"
-              >
-                <div className="space-y-2 pt-1">
-                  <textarea
-                    ref={inputRef}
-                    value={newCardTitle}
-                    onChange={(e) => setNewCardTitle(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        handleAddCard();
-                      }
-                      if (e.key === 'Escape') {
-                        setIsAdding(false);
-                        setNewCardTitle('');
-                      }
-                    }}
-                    placeholder="أدخل عنوان المهمة..."
-                    rows={2}
-                    className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 leading-relaxed resize-none"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleAddCard}
-                      className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors"
-                    >
-                      إضافة المهمة
-                    </button>
-                    <button
-                      onClick={() => {
-                        setIsAdding(false);
-                        setNewCardTitle('');
+        {canCreate && (
+          <div className="p-3 pt-1 border-t border-[#333333]">
+            <AnimatePresence mode="wait" initial={false}>
+              {isAdding ? (
+                <motion.div
+                  key="add-card-form"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                  className="overflow-hidden"
+                >
+                  <div className="space-y-2 pt-1">
+                    <textarea
+                      ref={inputRef}
+                      value={newCardTitle}
+                      onChange={(e) => setNewCardTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleAddCard();
+                        }
+                        if (e.key === 'Escape') {
+                          setIsAdding(false);
+                          setNewCardTitle('');
+                        }
                       }}
-                      className="p-1.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                      placeholder="أدخل عنوان المهمة..."
+                      rows={2}
+                      className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 leading-relaxed resize-none"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={handleAddCard}
+                        className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors"
+                      >
+                        إضافة المهمة
+                      </button>
+                      <button
+                        onClick={() => {
+                          setIsAdding(false);
+                          setNewCardTitle('');
+                        }}
+                        className="p-1.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.button
-                key="add-card-btn"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.14 }}
-                onClick={() => setIsAdding(true)}
-                className="w-full flex items-center gap-2 p-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-[#333333] rounded-xl transition-colors"
-              >
-                <Plus className="w-4 h-4 text-blue-400" />
-                <span>إضافة مهمة جديدة</span>
-              </motion.button>
-            )}
-          </AnimatePresence>
-        </div>
+                </motion.div>
+              ) : (
+                <motion.button
+                  key="add-card-btn"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                  onClick={() => setIsAdding(true)}
+                  className="w-full flex items-center gap-2 p-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-[#333333] rounded-xl transition-colors"
+                >
+                  <Plus className="w-4 h-4 text-blue-400" />
+                  <span>إضافة مهمة جديدة</span>
+                </motion.button>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
       </motion.div>
     </div>
   );
+}
+
+function toColumnMeta(c: Column): ColumnMeta {
+  return {
+    id: c.id,
+    title: c.title,
+    departmentId: c.departmentId,
+    visibilityMode: c.visibilityMode || 'system',
+    allowedDepartmentIds: c.allowedDepartmentIds || [],
+    deniedDepartmentIds: c.deniedDepartmentIds || [],
+    allowedUserIds: c.allowedUserIds || [],
+    deniedUserIds: c.deniedUserIds || [],
+  };
 }
 
 // ==========================================
@@ -2834,6 +3258,8 @@ function BoardView({
   boards,
   onRenameBoard,
   onUpdateColumns,
+  onUpdateBoardVisibility,
+  onUpdateCardVisibility,
   onCreateCard,
   onUpdateCard,
   onDeleteCard,
@@ -2842,11 +3268,21 @@ function BoardView({
   onSelectBoard,
   onOpenCardPage,
   onBack,
+  isAdmin,
+  permissions,
+  currentProfile,
+  departments,
+  users,
+  notifications,
+  onOpenUsersBoard,
+  onSignOut,
 }: {
   board: Board;
   boards: Board[];
   onRenameBoard: (boardId: string, title: string) => void;
-  onUpdateColumns: (boardId: string, columns: { id: string; title: string }[]) => void;
+  onUpdateColumns: (boardId: string, columns: ColumnMeta[]) => void;
+  onUpdateBoardVisibility: (boardId: string, visibility: VisibilityConfig, notifyUsers?: boolean) => void;
+  onUpdateCardVisibility: (boardId: string, cardId: string, visibility: VisibilityConfig, columnId: string, notifyUsers?: boolean) => void;
   onCreateCard: (boardId: string, columnId: string, order: number, card: Card) => void;
   onUpdateCard: (boardId: string, cardId: string, updates: Partial<Card>) => void;
   onDeleteCard: (boardId: string, cardId: string) => void;
@@ -2855,6 +3291,14 @@ function BoardView({
   onSelectBoard: (boardId: string) => void;
   onOpenCardPage: (cardId: string) => void;
   onBack: () => void;
+  isAdmin: boolean;
+  permissions: UserPermissions;
+  currentProfile: ManagedUserRecord;
+  departments: DepartmentRecord[];
+  users: ManagedUserRecord[];
+  notifications: NotificationRecord[];
+  onOpenUsersBoard: () => void;
+  onSignOut: () => void;
 }) {
   const [activeCard, setActiveCard] = useState<Card | null>(null);
   const [activeColumn, setActiveColumn] = useState<Column | null>(null);
@@ -2865,6 +3309,12 @@ function BoardView({
   const [editTitle, setEditTitle] = useState(board.title);
   const [showImgbbSettings, setShowImgbbSettings] = useState(false);
   const [showBoardSwitcher, setShowBoardSwitcher] = useState(false);
+  const [visibilityTarget, setVisibilityTarget] = useState<
+    | { type: 'board' }
+    | { type: 'column'; column: Column }
+    | { type: 'card'; card: Card; columnId: string }
+    | null
+  >(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const visibleColumns = dragColumns ?? board.columns;
@@ -2947,7 +3397,6 @@ function BoardView({
     const activeCardInfo = findTopCardIn(currentCols, activeId);
     if (!activeCardInfo) return;
 
-    // Check if dropping over a column drop zone (local state only during drag)
     const overData = over.data.current;
     if (overData?.type === 'column-drop' && overData.columnId !== activeCardInfo.columnId) {
       const targetColumnId = overData.columnId as string;
@@ -2970,7 +3419,6 @@ function BoardView({
       return;
     }
 
-    // Check if dropping over another card in different column (local state only during drag)
     const overCardInfo = findTopCardIn(currentCols, overId);
     if (overCardInfo && overCardInfo.columnId !== activeCardInfo.columnId) {
       const newColumns = currentCols.map((col) => {
@@ -3014,13 +3462,12 @@ function BoardView({
       onReorderCards(board.id, changed);
     }
 
-    const prevColOrder = board.columns.map((c) => c.id).join('|');
-    const nextColOrder = finalCols.map((c) => c.id).join('|');
-    if (prevColOrder !== nextColOrder) {
-      onUpdateColumns(
-        board.id,
-        finalCols.map((c) => ({ id: c.id, title: c.title }))
-      );
+    if (isAdmin) {
+      const prevColOrder = board.columns.map((c) => c.id).join('|');
+      const nextColOrder = finalCols.map((c) => c.id).join('|');
+      if (prevColOrder !== nextColOrder) {
+        onUpdateColumns(board.id, finalCols.map(toColumnMeta));
+      }
     }
   };
 
@@ -3042,23 +3489,18 @@ function BoardView({
     const activeId = active.id as string;
     const overId = over.id as string;
 
-    // Column reordering
     if (activeType === 'column') {
-      if (activeId !== overId) {
+      if (isAdmin && activeId !== overId) {
         const oldIndex = currentCols.findIndex((c) => c.id === activeId);
         const newIndex = currentCols.findIndex((c) => c.id === overId);
         if (oldIndex !== -1 && newIndex !== -1) {
           const reordered = sortColumnsEmptyLast(arrayMove(currentCols, oldIndex, newIndex));
-          onUpdateColumns(
-            board.id,
-            reordered.map((c) => ({ id: c.id, title: c.title }))
-          );
+          onUpdateColumns(board.id, reordered.map(toColumnMeta));
         }
       }
       return;
     }
 
-    // Card reordering within same column + ensure empty columns appear at the end
     const activeCardInfo = findTopCardIn(currentCols, activeId);
     const overCardInfo = findTopCardIn(currentCols, overId);
 
@@ -3092,12 +3534,16 @@ function BoardView({
       subCards: [],
       checklist: [],
       completed: false,
+      visibilityMode: 'system',
+      allowedDepartmentIds: [],
+      deniedDepartmentIds: [],
+      allowedUserIds: [],
+      deniedUserIds: [],
       createdAt: new Date().toISOString(),
     };
     onCreateCard(board.id, columnId, nextOrder, newCard);
 
-    // If this column was previously empty, reorder columns so empty ones stay at the end
-    if (col && col.cards.length === 0) {
+    if (isAdmin && col && col.cards.length === 0) {
       const simulated = board.columns.map((c) =>
         c.id === columnId ? { ...c, cards: [newCard] } : c
       );
@@ -3105,10 +3551,7 @@ function BoardView({
       const prevIds = board.columns.map((c) => c.id).join('|');
       const nextIds = sorted.map((c) => c.id).join('|');
       if (prevIds !== nextIds) {
-        onUpdateColumns(
-          board.id,
-          sorted.map((c) => ({ id: c.id, title: c.title }))
-        );
+        onUpdateColumns(board.id, sorted.map(toColumnMeta));
       }
     }
   };
@@ -3116,7 +3559,7 @@ function BoardView({
   const handleDeleteCard = (cardId: string, columnId: string) => {
     onDeleteCard(board.id, cardId);
     const col = board.columns.find((c) => c.id === columnId);
-    if (col && col.cards.length <= 1) {
+    if (isAdmin && col && col.cards.length <= 1) {
       const simulated = board.columns.map((c) =>
         c.id === columnId ? { ...c, cards: [] } : c
       );
@@ -3124,10 +3567,7 @@ function BoardView({
       const prevIds = board.columns.map((c) => c.id).join('|');
       const nextIds = sorted.map((c) => c.id).join('|');
       if (prevIds !== nextIds) {
-        onUpdateColumns(
-          board.id,
-          sorted.map((c) => ({ id: c.id, title: c.title }))
-        );
+        onUpdateColumns(board.id, sorted.map(toColumnMeta));
       }
     }
   };
@@ -3154,7 +3594,7 @@ function BoardView({
 
   const handleUpdateColumn = (columnId: string, updates: Partial<Column>) => {
     const newColumns = board.columns.map((col) =>
-      col.id === columnId ? { id: col.id, title: updates.title ?? col.title } : { id: col.id, title: col.title }
+      col.id === columnId ? toColumnMeta({ ...col, ...updates }) : toColumnMeta(col)
     );
     onUpdateColumns(board.id, newColumns);
   };
@@ -3184,11 +3624,8 @@ function BoardView({
       const sorted = sortColumnsEmptyLast(simulated);
       const prevIds = board.columns.map((c) => c.id).join('|');
       const nextIds = sorted.map((c) => c.id).join('|');
-      if (prevIds !== nextIds) {
-        onUpdateColumns(
-          board.id,
-          sorted.map((c) => ({ id: c.id, title: c.title }))
-        );
+      if (isAdmin && prevIds !== nextIds) {
+        onUpdateColumns(board.id, sorted.map(toColumnMeta));
       }
     } else {
       onMoveCardAcrossBoards(board.id, targetBoardId, targetColumnId, location.card);
@@ -3200,13 +3637,15 @@ function BoardView({
       const newColumn: Column = {
         id: uuidv4(),
         title: newColumnTitle.trim(),
+        visibilityMode: 'system',
+        allowedDepartmentIds: [],
+        deniedDepartmentIds: [],
+        allowedUserIds: [],
+        deniedUserIds: [],
         cards: [],
       };
       const sorted = sortColumnsEmptyLast([...board.columns, newColumn]);
-      onUpdateColumns(
-        board.id,
-        sorted.map((c) => ({ id: c.id, title: c.title }))
-      );
+      onUpdateColumns(board.id, sorted.map(toColumnMeta));
       setNewColumnTitle('');
       setIsAddingColumn(false);
     }
@@ -3219,9 +3658,7 @@ function BoardView({
         onDeleteCard(board.id, card.id);
       });
     }
-    const remaining = board.columns
-      .filter((c) => c.id !== columnId)
-      .map((c) => ({ id: c.id, title: c.title }));
+    const remaining = board.columns.filter((c) => c.id !== columnId).map(toColumnMeta);
     onUpdateColumns(board.id, remaining);
   };
 
@@ -3232,10 +3669,18 @@ function BoardView({
     setIsEditingTitle(false);
   };
 
+  const boardVisibility: VisibilityConfig = {
+    visibilityMode: board.visibilityMode || 'system',
+    allowedDepartmentIds: board.allowedDepartmentIds || [],
+    deniedDepartmentIds: board.deniedDepartmentIds || [],
+    allowedUserIds: board.allowedUserIds || [],
+    deniedUserIds: board.deniedUserIds || [],
+  };
+
   return (
     <div className="h-screen flex flex-col trello-board-bg overflow-hidden text-white">
       {/* Top Header */}
-      <div className="bg-[#242424] border-b border-[#333333] px-5 py-3.5 flex items-center justify-between gap-4">
+      <div className="bg-[#242424] border-b border-[#333333] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
@@ -3245,7 +3690,7 @@ function BoardView({
             <Home className="w-4 h-4" />
           </button>
 
-          {isEditingTitle ? (
+          {isEditingTitle && isAdmin ? (
             <input
               ref={titleInputRef}
               value={editTitle}
@@ -3262,9 +3707,13 @@ function BoardView({
             />
           ) : (
             <h1
-              className="text-white text-lg font-bold cursor-pointer hover:text-blue-300 px-2 py-1 rounded-lg transition-colors truncate"
-              onClick={() => setIsEditingTitle(true)}
-              title="انقر لتعديل اسم اللوحة"
+              className={`text-white text-lg font-bold px-2 py-1 rounded-lg transition-colors truncate ${
+                isAdmin ? 'cursor-pointer hover:text-blue-300' : ''
+              }`}
+              onClick={() => {
+                if (isAdmin) setIsEditingTitle(true);
+              }}
+              title={isAdmin ? 'انقر لتعديل اسم اللوحة' : board.title}
             >
               {board.title}
             </h1>
@@ -3272,23 +3721,57 @@ function BoardView({
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
+          {isAdmin && (
+            <button
+              onClick={() => setVisibilityTarget({ type: 'board' })}
+              className="flex items-center gap-1.5 text-xs sm:text-sm text-purple-200 hover:text-white bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 px-3 py-1.5 rounded-xl transition-colors"
+              title="صلاحيات رؤية هذا البورد"
+            >
+              <Eye className="w-4 h-4 text-purple-300" />
+              <span className="hidden md:inline">صلاحيات البورد</span>
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              onClick={onOpenUsersBoard}
+              className="flex items-center gap-1.5 text-xs sm:text-sm text-blue-200 hover:text-white bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 px-3 py-1.5 rounded-xl transition-colors"
+              title="بورد المستخدمين والأقسام"
+            >
+              <Users className="w-4 h-4 text-blue-300" />
+              <span className="hidden md:inline">بورد المستخدمين</span>
+            </button>
+          )}
+
           <button
             onClick={() => setShowBoardSwitcher(true)}
-            className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3.5 py-1.5 rounded-xl transition-colors"
+            className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3 py-1.5 rounded-xl transition-colors"
             title="التنقل بين البوردات"
           >
             <ArrowLeftRight className="w-4 h-4 text-blue-400" />
-            <span className="hidden sm:inline">التنقل بين البوردات</span>
+            <span className="hidden lg:inline">البوردات</span>
           </button>
 
           <button
             onClick={() => setShowImgbbSettings(true)}
-            className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3.5 py-1.5 rounded-xl transition-colors"
+            className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3 py-1.5 rounded-xl transition-colors"
             title="إعدادات رفع الصور"
           >
             <ImagePlus className="w-4 h-4 text-emerald-400" />
-            <span className="hidden sm:inline">إعدادات الصور</span>
           </button>
+
+          <NotificationsBell
+            notifications={notifications}
+            isAdmin={isAdmin}
+            users={users}
+            departments={departments}
+          />
+          <UserHeaderBadge
+            profile={currentProfile}
+            isAdmin={isAdmin}
+            departments={departments}
+            onSignOut={onSignOut}
+          />
         </div>
       </div>
 
@@ -3327,71 +3810,80 @@ function BoardView({
                     boards={boards}
                     currentBoardId={board.id}
                     isAnyDragActive={Boolean(activeCard || activeColumn)}
+                    isAdmin={isAdmin}
+                    permissions={permissions}
+                    departments={departments}
+                    onOpenColumnVisibility={(col) => setVisibilityTarget({ type: 'column', column: col })}
+                    onOpenCardVisibility={(card, colId) =>
+                      setVisibilityTarget({ type: 'card', card, columnId: colId })
+                    }
                   />
                 ))}
               </AnimatePresence>
             </SortableContext>
 
-            {/* Add Column Box */}
-            <div className="min-w-[290px] max-w-[290px]">
-              <AnimatePresence mode="wait" initial={false}>
-                {isAddingColumn ? (
-                  <motion.div
-                    key="add-col-form"
-                    initial={{ opacity: 0, scale: 0.96, y: -6 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.96, y: -4 }}
-                    transition={{ duration: 0.2, ease: SMOOTH_EASE }}
-                    className="bg-[#262626] border border-[#383838] rounded-2xl p-3.5 space-y-2.5"
-                  >
-                    <input
-                      value={newColumnTitle}
-                      onChange={(e) => setNewColumnTitle(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleAddColumn();
-                        if (e.key === 'Escape') {
-                          setIsAddingColumn(false);
-                          setNewColumnTitle('');
-                        }
-                      }}
-                      placeholder="أدخل عنوان القائمة..."
-                      className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                      autoFocus
-                    />
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={handleAddColumn}
-                        className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-medium transition-colors"
-                      >
-                        إضافة قائمة
-                      </button>
-                      <button
-                        onClick={() => {
-                          setIsAddingColumn(false);
-                          setNewColumnTitle('');
+            {/* Add Column Box (Admin Only) */}
+            {isAdmin && (
+              <div className="min-w-[290px] max-w-[290px]">
+                <AnimatePresence mode="wait" initial={false}>
+                  {isAddingColumn ? (
+                    <motion.div
+                      key="add-col-form"
+                      initial={{ opacity: 0, scale: 0.96, y: -6 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                      transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                      className="bg-[#262626] border border-[#383838] rounded-2xl p-3.5 space-y-2.5"
+                    >
+                      <input
+                        value={newColumnTitle}
+                        onChange={(e) => setNewColumnTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleAddColumn();
+                          if (e.key === 'Escape') {
+                            setIsAddingColumn(false);
+                            setNewColumnTitle('');
+                          }
                         }}
-                        className="p-2 hover:bg-[#333333] text-gray-400 hover:text-white rounded-xl transition-colors"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </motion.div>
-                ) : (
-                  <motion.button
-                    key="add-col-btn"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.15 }}
-                    onClick={() => setIsAddingColumn(true)}
-                    className="w-full flex items-center justify-center gap-2 p-3.5 bg-[#262626] hover:bg-[#2C2C2C] border border-dashed border-[#444444] hover:border-blue-500/60 text-gray-200 hover:text-white rounded-2xl transition-all"
-                  >
-                    <Plus className="w-4 h-4 text-blue-400" />
-                    <span className="font-medium text-sm">إضافة قائمة جديدة</span>
-                  </motion.button>
-                )}
-              </AnimatePresence>
-            </div>
+                        placeholder="أدخل عنوان القائمة..."
+                        className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                        autoFocus
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={handleAddColumn}
+                          className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-medium transition-colors"
+                        >
+                          إضافة قائمة
+                        </button>
+                        <button
+                          onClick={() => {
+                            setIsAddingColumn(false);
+                            setNewColumnTitle('');
+                          }}
+                          className="p-2 hover:bg-[#333333] text-gray-400 hover:text-white rounded-xl transition-colors"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </motion.div>
+                  ) : (
+                    <motion.button
+                      key="add-col-btn"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.15 }}
+                      onClick={() => setIsAddingColumn(true)}
+                      className="w-full flex items-center justify-center gap-2 p-3.5 bg-[#262626] hover:bg-[#2C2C2C] border border-dashed border-[#444444] hover:border-blue-500/60 text-gray-200 hover:text-white rounded-2xl transition-all"
+                    >
+                      <Plus className="w-4 h-4 text-blue-400" />
+                      <span className="font-medium text-sm">إضافة قائمة جديدة</span>
+                    </motion.button>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
           </div>
 
           <DragOverlay>
@@ -3417,6 +3909,77 @@ function BoardView({
         onGoHome={onBack}
         onClose={() => setShowBoardSwitcher(false)}
       />
+
+      {isAdmin && visibilityTarget && (
+        <VisibilityControlModal
+          isOpen={true}
+          targetType={visibilityTarget.type}
+          targetTitle={
+            visibilityTarget.type === 'board'
+              ? board.title
+              : visibilityTarget.type === 'column'
+              ? visibilityTarget.column.title
+              : visibilityTarget.card.title
+          }
+          initialVisibility={
+            visibilityTarget.type === 'board'
+              ? boardVisibility
+              : visibilityTarget.type === 'column'
+              ? {
+                  visibilityMode: visibilityTarget.column.visibilityMode || 'system',
+                  allowedDepartmentIds: visibilityTarget.column.allowedDepartmentIds || [],
+                  deniedDepartmentIds: visibilityTarget.column.deniedDepartmentIds || [],
+                  allowedUserIds: visibilityTarget.column.allowedUserIds || [],
+                  deniedUserIds: visibilityTarget.column.deniedUserIds || [],
+                }
+              : {
+                  visibilityMode: visibilityTarget.card.visibilityMode || 'system',
+                  allowedDepartmentIds: visibilityTarget.card.allowedDepartmentIds || [],
+                  deniedDepartmentIds: visibilityTarget.card.deniedDepartmentIds || [],
+                  allowedUserIds: visibilityTarget.card.allowedUserIds || [],
+                  deniedUserIds: visibilityTarget.card.deniedUserIds || [],
+                }
+          }
+          initialColumnDepartmentId={
+            visibilityTarget.type === 'column' ? visibilityTarget.column.departmentId : undefined
+          }
+          boardVisibility={boardVisibility}
+          columnMeta={
+            visibilityTarget.type === 'card'
+              ? (() => {
+                  const col = board.columns.find((c) => c.id === visibilityTarget.columnId);
+                  return col ? toColumnMeta(col) : undefined;
+                })()
+              : undefined
+          }
+          departments={departments}
+          users={users}
+          onSave={(nextVis, colDeptId, notify) => {
+            if (visibilityTarget.type === 'board') {
+              onUpdateBoardVisibility(board.id, nextVis, notify);
+            } else if (visibilityTarget.type === 'column') {
+              handleUpdateColumn(visibilityTarget.column.id, {
+                departmentId: colDeptId,
+                visibilityMode: nextVis.visibilityMode,
+                allowedDepartmentIds: nextVis.allowedDepartmentIds,
+                deniedDepartmentIds: nextVis.deniedDepartmentIds,
+                allowedUserIds: nextVis.allowedUserIds,
+                deniedUserIds: nextVis.deniedUserIds,
+              });
+            } else {
+              onUpdateCardVisibility(
+                board.id,
+                visibilityTarget.card.id,
+                nextVis,
+                visibilityTarget.columnId,
+                notify
+              );
+            }
+            setVisibilityTarget(null);
+          }}
+          onClose={() => setVisibilityTarget(null)}
+        />
+      )}
     </div>
   );
 }
@@ -3435,6 +3998,13 @@ function HomeScreen({
   onSelectBoard,
   onCreateBoard,
   onDeleteBoard,
+  isAdmin,
+  currentProfile,
+  departments,
+  users,
+  notifications,
+  onOpenUsersBoard,
+  onSignOut,
 }: {
   boards: Board[];
   boardCardCounts: Record<string, number>;
@@ -3446,6 +4016,13 @@ function HomeScreen({
   onSelectBoard: (boardId: string) => void;
   onCreateBoard: (title: string) => void;
   onDeleteBoard: (boardId: string) => void;
+  isAdmin: boolean;
+  currentProfile: ManagedUserRecord;
+  departments: DepartmentRecord[];
+  users: ManagedUserRecord[];
+  notifications: NotificationRecord[];
+  onOpenUsersBoard: () => void;
+  onSignOut: () => void;
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newBoardTitle, setNewBoardTitle] = useState('');
@@ -3477,28 +4054,53 @@ function HomeScreen({
             <div className="min-w-0">
               <h1 className="text-xl font-bold text-white tracking-tight">TaskFlow</h1>
               <p className="text-xs text-gray-400 truncate">
-                مزامنة سحابية آمنة عبر Firebase Firestore
+                {isAdmin
+                  ? 'لوحة تحكم المدير · إدارة الأقسام والصلاحيات'
+                  : 'مساحة العمل السحابية · الأقسام والمهام المصرح بها'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-shrink-0">
-            <button
-              onClick={() => setIsCreating(true)}
-              className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors flex items-center gap-2"
-            >
-              <Plus className="w-4 h-4" />
-              <span>لوحة جديدة</span>
-            </button>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {isAdmin && (
+              <button
+                onClick={onOpenUsersBoard}
+                className="bg-[#303030] hover:bg-[#3A3A3A] border border-blue-500/40 text-blue-200 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors flex items-center gap-2"
+              >
+                <Users className="w-4 h-4 text-blue-400" />
+                <span className="hidden sm:inline">بورد المستخدمين والأقسام</span>
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                onClick={() => setIsCreating(true)}
+                className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors flex items-center gap-2"
+              >
+                <Plus className="w-4 h-4" />
+                <span>لوحة جديدة</span>
+              </button>
+            )}
+            <NotificationsBell
+              notifications={notifications}
+              isAdmin={isAdmin}
+              users={users}
+              departments={departments}
+            />
+            <UserHeaderBadge
+              profile={currentProfile}
+              isAdmin={isAdmin}
+              departments={departments}
+              onSignOut={onSignOut}
+            />
           </div>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
-        {/* Optional One-Click Import Banner for Pre-existing Local Boards */}
+        {/* Optional One-Click Import Banner for Pre-existing Local Boards (Admin Only) */}
         <AnimatePresence initial={false}>
-          {hasLocalBoardsToImport && (
+          {isAdmin && hasLocalBoardsToImport && (
             <motion.div
               initial={{ opacity: 0, height: 0, marginBottom: 0 }}
               animate={{ opacity: 1, height: 'auto', marginBottom: 24 }}
@@ -3547,7 +4149,7 @@ function HomeScreen({
 
         {/* Create Board Inline */}
         <AnimatePresence initial={false}>
-          {isCreating && (
+          {isAdmin && isCreating && (
             <motion.div
               initial={{ opacity: 0, height: 0, marginBottom: 0 }}
               animate={{ opacity: 1, height: 'auto', marginBottom: 32 }}
@@ -3612,22 +4214,27 @@ function HomeScreen({
                   onClick={() => onSelectBoard(b.id)}
                   className="group relative bg-[#262626] hover:bg-[#2C2C2C] border border-[#383838] hover:border-blue-500/50 rounded-2xl p-5 cursor-pointer transition-colors duration-200"
                 >
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteBoard(b.id);
-                    }}
-                    className="absolute top-3 left-3 opacity-0 group-hover:opacity-100 p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
-                    title="حذف اللوحة"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteBoard(b.id);
+                      }}
+                      className="absolute top-3 left-3 opacity-0 group-hover:opacity-100 p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
+                      title="حذف اللوحة"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
 
                   <div className="flex items-center gap-2.5 mb-4">
                     <div className="w-3 h-3 rounded-full bg-blue-500" />
                     <h3 className="text-lg font-bold text-white group-hover:text-blue-300 transition-colors truncate">
                       {b.title}
                     </h3>
+                    {b.visibilityMode === 'restricted' && (
+                      <Lock className="w-3.5 h-3.5 text-purple-300 flex-shrink-0" />
+                    )}
                   </div>
 
                   <div className="flex items-center gap-4 text-xs text-gray-400 border-t border-[#333333] pt-3">
@@ -3657,24 +4264,32 @@ function HomeScreen({
               className="text-center py-16 bg-[#262626]/60 border border-dashed border-[#444444] rounded-2xl px-4"
             >
               <BoardIcon className="w-12 h-12 text-gray-500 mx-auto mb-3" />
-              <h3 className="text-lg font-bold text-white mb-1">لا توجد لوحات عمل بعد</h3>
-              <p className="text-sm text-gray-400 mb-5">أنشئ لوحة جديدة أو ابدأ بلوحة نموذجية جاهزة</p>
-              <div className="flex items-center justify-center gap-3 flex-wrap">
-                <button
-                  onClick={() => setIsCreating(true)}
-                  className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>إنشاء لوحة أولى</span>
-                </button>
-                <button
-                  onClick={onCreateStarterBoard}
-                  className="bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] text-gray-200 hover:text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
-                >
-                  <Sparkles className="w-4 h-4 text-amber-400" />
-                  <span>إضافة لوحة نموذجية</span>
-                </button>
-              </div>
+              <h3 className="text-lg font-bold text-white mb-1">
+                {isAdmin ? 'لا توجد لوحات عمل بعد' : 'لا توجد لوحات مهام مصرح بها حالياً'}
+              </h3>
+              <p className="text-sm text-gray-400 mb-5">
+                {isAdmin
+                  ? 'أنشئ لوحة جديدة أو ابدأ بلوحة نموذجية جاهزة'
+                  : 'تواصل مع المدير لمنحك صلاحية الوصول لأقسام أو لوحات العمل'}
+              </p>
+              {isAdmin && (
+                <div className="flex items-center justify-center gap-3 flex-wrap">
+                  <button
+                    onClick={() => setIsCreating(true)}
+                    className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>إنشاء لوحة أولى</span>
+                  </button>
+                  <button
+                    onClick={onCreateStarterBoard}
+                    className="bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] text-gray-200 hover:text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
+                  >
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span>إضافة لوحة نموذجية</span>
+                  </button>
+                </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -3732,15 +4347,26 @@ class FirebaseErrorBoundary extends Component<{ children: ReactNode }, ErrorBoun
 }
 
 // ==========================================
-// MAIN APP ROOT (FIREBASE INTEGRATED)
+// MAIN APP ROOT (FIREBASE AUTH + RBAC + VISIBILITY)
 // ==========================================
 function TaskFlowApp() {
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [session, setSession] = useState<WorkspaceSession | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(false);
+
+  const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
+  const [managedUsers, setManagedUsers] = useState<ManagedUserRecord[]>([]);
+  const [userInvites, setUserInvites] = useState<UserInviteRecord[]>([]);
+  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+
   const [firestoreBoards, setFirestoreBoards] = useState<FirestoreBoardRecord[]>([]);
   const [boardsLoaded, setBoardsLoaded] = useState(false);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
   const [activeBoardCards, setActiveBoardCards] = useState<FirestoreCardRecord[]>([]);
   const [boardCardCounts, setBoardCardCounts] = useState<Record<string, number>>({});
   const [activeCardPath, setActiveCardPath] = useState<string[]>([]);
+  const [showUsersBoard, setShowUsersBoard] = useState(false);
 
   const [hasLocalBoardsToImport, setHasLocalBoardsToImport] = useState(false);
   const [isImportingLocal, setIsImportingLocal] = useState(false);
@@ -3756,6 +4382,54 @@ function TaskFlowApp() {
     });
   };
 
+  const sessionReqIdRef = useRef(0);
+
+  const refreshSession = async (user: User | null, forceReload = false) => {
+    const reqId = ++sessionReqIdRef.current;
+    if (!user) {
+      setSession(null);
+      setSessionLoading(false);
+      setBoardsLoaded(false);
+      setFirestoreBoards([]);
+      setActiveBoardId(null);
+      setActiveBoardCards([]);
+      setActiveCardPath([]);
+      return;
+    }
+    setSessionLoading(true);
+    try {
+      if (forceReload) {
+        await user.reload().catch(() => undefined);
+      }
+      const resolved = await resolveWorkspaceSession(user);
+      if (reqId === sessionReqIdRef.current) {
+        setSession(resolved);
+      }
+    } catch (err) {
+      if (reqId === sessionReqIdRef.current) {
+        setAsyncError(err instanceof Error ? err : new Error(String(err)));
+      }
+    } finally {
+      if (reqId === sessionReqIdRef.current) {
+        setSessionLoading(false);
+      }
+    }
+  };
+
+  // 0. Firebase Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      void refreshSession(user, false);
+    });
+    return unsub;
+  }, []);
+
+  const currentProfile = session?.profile || null;
+  const isAdmin = Boolean(session?.isAdmin);
+  const isActiveMember = Boolean(firebaseUser && currentProfile && currentProfile.active);
+
   // 1. Check for pre-existing local boards on mount
   useEffect(() => {
     const migrated = localStorage.getItem('taskflow-migrated-workspace');
@@ -3763,9 +4437,34 @@ function TaskFlowApp() {
     setHasLocalBoardsToImport(!migrated && localSaved.length > 0);
   }, []);
 
-  // 2. Subscribe to Boards directly
+  // 2. Subscribe to Workspace Metadata (Departments, Notifications, Admin Users/Invites)
   useEffect(() => {
+    if (!firebaseUser || !isActiveMember) return;
+    const unsubs: (() => void)[] = [];
+    unsubs.push(
+      subscribeDepartments(setDepartments, (err) => setAsyncError(err)),
+      subscribeUserNotifications(firebaseUser.uid, setNotifications, (err) => setAsyncError(err))
+    );
+    if (isAdmin) {
+      unsubs.push(
+        subscribeManagedUsers(setManagedUsers, (err) => setAsyncError(err)),
+        subscribeUserInvites(setUserInvites, (err) => setAsyncError(err))
+      );
+    } else {
+      setManagedUsers([]);
+      setUserInvites([]);
+    }
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [firebaseUser, isActiveMember, isAdmin]);
+
+  // 3. Subscribe to Boards (Admin sees all; users see boards where visibleTo contains uid)
+  useEffect(() => {
+    if (!firebaseUser || !isActiveMember) return;
     const unsub = subscribeBoards(
+      firebaseUser.uid,
+      isAdmin,
       (records) => {
         setFirestoreBoards(records);
         setBoardsLoaded(true);
@@ -3773,15 +4472,15 @@ function TaskFlowApp() {
       (err) => setAsyncError(err)
     );
     return unsub;
-  }, []);
+  }, [firebaseUser, isActiveMember, isAdmin]);
 
-  // 3. Fetch board card counts via getCountFromServer for HomeScreen
+  // 4. Fetch board card counts via getCountFromServer for HomeScreen
   useEffect(() => {
-    if (firestoreBoards.length === 0) return;
+    if (!firebaseUser || !isActiveMember || firestoreBoards.length === 0) return;
     let cancelled = false;
     Promise.all(
       firestoreBoards.map(async (b) => {
-        const count = await getBoardCardsCount(b.id);
+        const count = await getBoardCardsCount(firebaseUser.uid, isAdmin, b.id);
         return [b.id, count] as const;
       })
     )
@@ -3791,20 +4490,22 @@ function TaskFlowApp() {
         }
       })
       .catch(() => {
-        // handled by ErrorBoundary if critical
+        // handled if critical
       });
     return () => {
       cancelled = true;
     };
-  }, [firestoreBoards]);
+  }, [firebaseUser, isActiveMember, isAdmin, firestoreBoards]);
 
-  // 4. Subscribe to Active Board's Cards when a board is opened
+  // 5. Subscribe to Active Board's Cards
   useEffect(() => {
     setActiveBoardCards([]);
-    if (!activeBoardId) {
+    if (!firebaseUser || !isActiveMember || !activeBoardId) {
       return;
     }
     const unsub = subscribeBoardCards(
+      firebaseUser.uid,
+      isAdmin,
       activeBoardId,
       (cards) => {
         setActiveBoardCards(cards);
@@ -3813,15 +4514,25 @@ function TaskFlowApp() {
       (err) => setAsyncError(err)
     );
     return unsub;
-  }, [activeBoardId]);
+  }, [firebaseUser, isActiveMember, isAdmin, activeBoardId]);
 
-  // Combine Firestore board records with active board's live cards
+  // Combine Firestore board records with active board's live cards & filter visible columns for non-admins
   const boards: Board[] = useMemo(() => {
     return firestoreBoards.map((fb) => {
       const isSelected = fb.id === activeBoardId;
-      const cols: Column[] = fb.columns.map((c) => ({
+      const visibleColMetas = currentProfile && !isAdmin
+        ? fb.columns.filter((c) => canUserSeeColumn(currentProfile, c))
+        : fb.columns;
+
+      const cols: Column[] = visibleColMetas.map((c) => ({
         id: c.id,
         title: c.title,
+        departmentId: c.departmentId,
+        visibilityMode: c.visibilityMode,
+        allowedDepartmentIds: c.allowedDepartmentIds,
+        deniedDepartmentIds: c.deniedDepartmentIds,
+        allowedUserIds: c.allowedUserIds,
+        deniedUserIds: c.deniedUserIds,
         cards: isSelected
           ? activeBoardCards
               .filter((r) => r.columnId === c.id)
@@ -3833,14 +4544,20 @@ function TaskFlowApp() {
         id: fb.id,
         title: fb.title,
         columns: isSelected ? sortColumnsEmptyLast(cols) : cols,
+        visibilityMode: fb.visibilityMode,
+        allowedDepartmentIds: fb.allowedDepartmentIds,
+        deniedDepartmentIds: fb.deniedDepartmentIds,
+        allowedUserIds: fb.allowedUserIds,
+        deniedUserIds: fb.deniedUserIds,
+        visibleTo: fb.visibleTo,
         createdAt: fb.createdAt,
       };
     });
-  }, [firestoreBoards, activeBoardId, activeBoardCards]);
+  }, [firestoreBoards, activeBoardId, activeBoardCards, currentProfile, isAdmin]);
 
   const activeBoard = boards.find((b) => b.id === activeBoardId);
+  const activeFirestoreBoard = firestoreBoards.find((b) => b.id === activeBoardId);
 
-  // Reset invalid card path safely in useEffect
   useEffect(() => {
     if (activeBoard && activeCardPath.length > 0) {
       const currentCardId = activeCardPath[activeCardPath.length - 1];
@@ -3859,7 +4576,7 @@ function TaskFlowApp() {
     }
     setIsImportingLocal(true);
     try {
-      await importLocalBoardsToFirestore(localBoards);
+      await importLocalBoardsToFirestore(localBoards, managedUsers);
       localStorage.setItem('taskflow-migrated-workspace', '1');
       setHasLocalBoardsToImport(false);
     } finally {
@@ -3874,18 +4591,18 @@ function TaskFlowApp() {
 
   const handleCreateBoard = async (title: string) => {
     const newId = uuidv4();
-    const defaultCols = [
-      { id: uuidv4(), title: 'قائمة المهام' },
-      { id: uuidv4(), title: 'قيد التنفيذ' },
-      { id: uuidv4(), title: 'مكتمل' },
+    const defaultCols: ColumnMeta[] = [
+      { id: uuidv4(), title: 'قائمة المهام', visibilityMode: 'system', allowedDepartmentIds: [], deniedDepartmentIds: [], allowedUserIds: [], deniedUserIds: [] },
+      { id: uuidv4(), title: 'قيد التنفيذ', visibilityMode: 'system', allowedDepartmentIds: [], deniedDepartmentIds: [], allowedUserIds: [], deniedUserIds: [] },
+      { id: uuidv4(), title: 'مكتمل', visibilityMode: 'system', allowedDepartmentIds: [], deniedDepartmentIds: [], allowedUserIds: [], deniedUserIds: [] },
     ];
-    await createBoardInFirestore(newId, title, defaultCols);
+    await createBoardInFirestore(newId, title, defaultCols, managedUsers, EMPTY_VISIBILITY);
     setActiveBoardId(newId);
   };
 
   const handleCreateStarterBoard = async () => {
     const starter = createStarterBoardTemplate();
-    await importLocalBoardsToFirestore([starter]);
+    await importLocalBoardsToFirestore([starter], managedUsers);
     setActiveBoardId(starter.id);
   };
 
@@ -3897,17 +4614,229 @@ function TaskFlowApp() {
     await deleteBoardFromFirestore(boardId);
   };
 
+  const handleCreateCardWithVisibility = (
+    boardId: string,
+    columnId: string,
+    order: number,
+    card: Card
+  ) => {
+    const fb = firestoreBoards.find((b) => b.id === boardId);
+    const boardVis: VisibilityConfig = fb
+      ? {
+          visibilityMode: fb.visibilityMode,
+          allowedDepartmentIds: fb.allowedDepartmentIds,
+          deniedDepartmentIds: fb.deniedDepartmentIds,
+          allowedUserIds: fb.allowedUserIds,
+          deniedUserIds: fb.deniedUserIds,
+        }
+      : EMPTY_VISIBILITY;
+    const colMeta = fb?.columns.find((c) => c.id === columnId);
+    const cardVis: VisibilityConfig = {
+      visibilityMode: card.visibilityMode || 'system',
+      allowedDepartmentIds: card.allowedDepartmentIds || [],
+      deniedDepartmentIds: card.deniedDepartmentIds || [],
+      allowedUserIds: card.allowedUserIds || [],
+      deniedUserIds: card.deniedUserIds || [],
+    };
+    const visibleTo = computeCardVisibleTo(
+      boardVis,
+      colMeta,
+      cardVis,
+      managedUsers,
+      firebaseUser?.uid
+    );
+    runFirestoreOp(createCardInFirestore(boardId, columnId, order, card, visibleTo));
+  };
+
+  const handleUpdateCardVisibility = async (
+    boardId: string,
+    cardId: string,
+    nextVis: VisibilityConfig,
+    columnId: string,
+    notifyUsers?: boolean
+  ) => {
+    const fb = firestoreBoards.find((b) => b.id === boardId);
+    const boardVis: VisibilityConfig = fb
+      ? {
+          visibilityMode: fb.visibilityMode,
+          allowedDepartmentIds: fb.allowedDepartmentIds,
+          deniedDepartmentIds: fb.deniedDepartmentIds,
+          allowedUserIds: fb.allowedUserIds,
+          deniedUserIds: fb.deniedUserIds,
+        }
+      : EMPTY_VISIBILITY;
+    const colMeta = fb?.columns.find((c) => c.id === columnId);
+    const visibleTo = computeCardVisibleTo(
+      boardVis,
+      colMeta,
+      nextVis,
+      managedUsers,
+      firebaseUser?.uid
+    );
+    await updateCardVisibilityInFirestore(boardId, cardId, nextVis, visibleTo);
+
+    if (notifyUsers) {
+      const targetUids = visibleTo.filter((uid) => uid !== firebaseUser?.uid);
+      await Promise.all(
+        targetUids.map((uid) =>
+          sendNotificationInFirestore(uid, {
+            title: 'تحديث صلاحية كرت عمل',
+            message: 'أصبحت تملك صلاحية الوصول لأحد كروت المهام المحددة لك من قبل المدير.',
+            type: 'card',
+            relatedBoardId: boardId,
+            relatedCardId: cardId,
+          })
+        )
+      );
+    }
+  };
+
+  const handleUpdateBoardVisibility = async (
+    boardId: string,
+    nextVis: VisibilityConfig,
+    notifyUsers?: boolean
+  ) => {
+    const fb = firestoreBoards.find((b) => b.id === boardId);
+    await updateBoardMetaInFirestore(boardId, { visibility: nextVis }, managedUsers, fb);
+    if (notifyUsers) {
+      const allowed = computeBoardVisibleToSimple(nextVis, managedUsers, firebaseUser?.uid);
+      await Promise.all(
+        allowed.map((uid) =>
+          sendNotificationInFirestore(uid, {
+            title: 'تحديث صلاحية لوحة عمل',
+            message: `تم تحديث صلاحيات الوصول إلى لوحة "${fb?.title || 'لوحة العمل'}".`,
+            type: 'permission',
+            relatedBoardId: boardId,
+          })
+        )
+      );
+    }
+  };
+
+  const computeBoardVisibleToSimple = (
+    vis: VisibilityConfig,
+    allUsers: ManagedUserRecord[],
+    excludeUid?: string
+  ) => {
+    return allUsers
+      .filter((u) => {
+        if (!u.active || u.uid === excludeUid) return false;
+        if (vis.deniedUserIds.includes(u.uid)) return false;
+        if (u.departmentIds.some((d) => vis.deniedDepartmentIds.includes(d))) return false;
+        if (vis.visibilityMode === 'restricted') {
+          return (
+            vis.allowedUserIds.includes(u.uid) ||
+            u.departmentIds.some((d) => vis.allowedDepartmentIds.includes(d))
+          );
+        }
+        return true;
+      })
+      .map((u) => u.uid);
+  };
+
+  const handleSignOut = () => {
+    void signOutUser();
+  };
+
   const renderContent = () => {
+    if (!authReady || sessionLoading) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4 text-white">
+          <div className="bg-[#262626] border border-[#3E3E3E] rounded-2xl px-6 py-5 flex items-center gap-3">
+            <Loader2 className="w-5 h-5 animate-spin text-blue-400" />
+            <span className="text-sm font-medium">جاري التحقق من الحساب والصلاحيات...</span>
+          </div>
+        </div>
+      );
+    }
+
+    if (!firebaseUser) {
+      return <AuthScreen onSessionUpdated={() => void refreshSession(auth.currentUser, false)} />;
+    }
+
+    if (session?.needsEmailVerificationForAdmin) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4 text-white">
+          <div className="bg-[#262626] border border-amber-500/40 rounded-2xl p-6 max-w-md w-full text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto">
+              <Shield className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-bold">مطلوب تأكيد بريد المدير</h2>
+            <p className="text-xs text-gray-300 leading-relaxed">
+              تم تسجيل الدخول ببريد المدير (<span className="font-mono text-white" dir="ltr">{firebaseUser.email}</span>)، يرجى تأكيد البريد الإلكتروني عبر الرابط المرسل أو الدخول مباشرة بحساب Google لتفعيل حساب المدير فوراً.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={() => void refreshSession(auth.currentUser, true)}
+                className="w-full bg-amber-600 hover:bg-amber-500 text-white py-2.5 rounded-xl text-sm font-bold transition-colors"
+              >
+                تحقّقت من البريد — متابعة
+              </button>
+              <button
+                onClick={handleSignOut}
+                className="w-full bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] text-gray-200 py-2.5 rounded-xl text-xs transition-colors flex items-center justify-center gap-2"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>العودة لصفحة الدخول</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (!currentProfile || !currentProfile.active) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4 text-white">
+          <div className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 max-w-md w-full text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-blue-500/15 border border-blue-500/30 text-blue-400 flex items-center justify-center mx-auto">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-bold">
+              {currentProfile && !currentProfile.active
+                ? 'تم إيقاف الحساب مؤقتاً'
+                : 'بانتظار تفعيل الحساب من قِبل المدير'}
+            </h2>
+            <p className="text-xs text-gray-300 leading-relaxed">
+              البريد المسجل: <span className="font-mono text-white" dir="ltr">{firebaseUser.email}</span>
+              <br />
+              {currentProfile && !currentProfile.active
+                ? 'تواصل مع مدير النظام لإعادة تفعيل حسابك.'
+                : `يرجى الطلب من المدير (${BOOTSTRAP_ADMIN_EMAIL}) إضافتك في بورد المستخدمين وتحديد قسمك وصلاحياتك.`}
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => void refreshSession(auth.currentUser, true)}
+                className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>تحديث الحالة</span>
+              </button>
+              <button
+                onClick={handleSignOut}
+                className="flex-1 bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] text-gray-200 py-2.5 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>تسجيل الخروج</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     if (!boardsLoaded) {
       return (
         <div className="min-h-screen flex items-center justify-center p-4 text-white">
           <div className="bg-[#262626] border border-[#3E3E3E] rounded-2xl px-6 py-5 flex items-center gap-3">
             <Loader2 className="w-5 h-5 animate-spin text-blue-400" />
-            <span className="text-sm font-medium">جاري الاتصال بقاعدة البيانات...</span>
+            <span className="text-sm font-medium">جاري تحميل البوردات والأقسام...</span>
           </div>
         </div>
       );
     }
+
+    const activePermissions = currentProfile.permissions;
 
     // If a card is open in the dedicated page:
     if (activeBoard && activeCardPath.length > 0) {
@@ -3918,6 +4847,16 @@ function TaskFlowApp() {
         const allColumnsList = activeBoard.columns.map((c) => ({ id: c.id, title: c.title }));
         const rootCard = loc.path[0];
         const isRootCard = loc.card.id === rootCard.id;
+        const boardVis: VisibilityConfig = activeFirestoreBoard
+          ? {
+              visibilityMode: activeFirestoreBoard.visibilityMode,
+              allowedDepartmentIds: activeFirestoreBoard.allowedDepartmentIds,
+              deniedDepartmentIds: activeFirestoreBoard.deniedDepartmentIds,
+              allowedUserIds: activeFirestoreBoard.allowedUserIds,
+              deniedUserIds: activeFirestoreBoard.deniedUserIds,
+            }
+          : EMPTY_VISIBILITY;
+        const colMeta = activeFirestoreBoard?.columns.find((c) => c.id === loc.columnId);
 
         return (
           <TaskDetailsPage
@@ -3988,6 +4927,20 @@ function TaskFlowApp() {
                 ])
               );
             }}
+            isAdmin={isAdmin}
+            permissions={activePermissions}
+            currentProfile={currentProfile}
+            departments={departments}
+            users={managedUsers}
+            notifications={notifications}
+            boardVisibility={boardVis}
+            columnMeta={colMeta}
+            onUpdateCardVisibility={(nextVis, notify) =>
+              runFirestoreOp(
+                handleUpdateCardVisibility(activeBoard.id, rootCard.id, nextVis, loc.columnId, notify)
+              )
+            }
+            onSignOut={handleSignOut}
           />
         );
       }
@@ -4003,11 +4956,16 @@ function TaskFlowApp() {
             runFirestoreOp(updateBoardMetaInFirestore(boardId, { title }));
           }}
           onUpdateColumns={(boardId, columns) => {
-            runFirestoreOp(updateBoardMetaInFirestore(boardId, { columns }));
+            const fb = firestoreBoards.find((b) => b.id === boardId);
+            runFirestoreOp(updateBoardMetaInFirestore(boardId, { columns }, managedUsers, fb));
           }}
-          onCreateCard={(boardId, columnId, order, card) => {
-            runFirestoreOp(createCardInFirestore(boardId, columnId, order, card));
+          onUpdateBoardVisibility={(boardId, vis, notify) => {
+            runFirestoreOp(handleUpdateBoardVisibility(boardId, vis, notify));
           }}
+          onUpdateCardVisibility={(boardId, cardId, vis, colId, notify) => {
+            runFirestoreOp(handleUpdateCardVisibility(boardId, cardId, vis, colId, notify));
+          }}
+          onCreateCard={handleCreateCardWithVisibility}
           onUpdateCard={(boardId, cardId, updates) => {
             runFirestoreOp(updateCardInFirestore(boardId, cardId, updates));
           }}
@@ -4018,13 +4976,39 @@ function TaskFlowApp() {
             runFirestoreOp(updateCardsOrderInFirestore(boardId, items));
           }}
           onMoveCardAcrossBoards={(sourceBoardId, targetBoardId, targetColumnId, card) => {
+            const targetFb = firestoreBoards.find((b) => b.id === targetBoardId);
+            const targetBoardVis: VisibilityConfig = targetFb
+              ? {
+                  visibilityMode: targetFb.visibilityMode,
+                  allowedDepartmentIds: targetFb.allowedDepartmentIds,
+                  deniedDepartmentIds: targetFb.deniedDepartmentIds,
+                  allowedUserIds: targetFb.allowedUserIds,
+                  deniedUserIds: targetFb.deniedUserIds,
+                }
+              : EMPTY_VISIBILITY;
+            const targetCol = targetFb?.columns.find((c) => c.id === targetColumnId);
+            const cardVis: VisibilityConfig = {
+              visibilityMode: card.visibilityMode || 'system',
+              allowedDepartmentIds: card.allowedDepartmentIds || [],
+              deniedDepartmentIds: card.deniedDepartmentIds || [],
+              allowedUserIds: card.allowedUserIds || [],
+              deniedUserIds: card.deniedUserIds || [],
+            };
+            const visibleTo = computeCardVisibleTo(
+              targetBoardVis,
+              targetCol,
+              cardVis,
+              managedUsers,
+              firebaseUser.uid
+            );
             runFirestoreOp(
               moveCardAcrossBoardsInFirestore(
                 sourceBoardId,
                 targetBoardId,
                 targetColumnId,
                 999,
-                card
+                card,
+                visibleTo
               )
             );
           }}
@@ -4039,6 +5023,14 @@ function TaskFlowApp() {
             setActiveBoardId(null);
             setActiveCardPath([]);
           }}
+          isAdmin={isAdmin}
+          permissions={activePermissions}
+          currentProfile={currentProfile}
+          departments={departments}
+          users={managedUsers}
+          notifications={notifications}
+          onOpenUsersBoard={() => setShowUsersBoard(true)}
+          onSignOut={handleSignOut}
         />
       );
     }
@@ -4059,6 +5051,13 @@ function TaskFlowApp() {
         }}
         onCreateBoard={(title) => runFirestoreOp(handleCreateBoard(title))}
         onDeleteBoard={(id) => runFirestoreOp(handleDeleteBoard(id))}
+        isAdmin={isAdmin}
+        currentProfile={currentProfile}
+        departments={departments}
+        users={managedUsers}
+        notifications={notifications}
+        onOpenUsersBoard={() => setShowUsersBoard(true)}
+        onSignOut={handleSignOut}
       />
     );
   };
@@ -4068,7 +5067,13 @@ function TaskFlowApp() {
       ? findCardInBoard(activeBoard, activeCardPath[activeCardPath.length - 1])
       : null;
 
-  const viewKey = !boardsLoaded
+  const viewKey = !authReady || sessionLoading
+    ? 'auth-loading'
+    : !firebaseUser
+    ? 'auth-login'
+    : !isActiveMember
+    ? 'auth-pending'
+    : !boardsLoaded
     ? 'loading'
     : activeTaskLoc
     ? `task-${activeTaskLoc.card.id}`
@@ -4091,6 +5096,21 @@ function TaskFlowApp() {
             {renderContent()}
           </motion.div>
         </AnimatePresence>
+
+        {isAdmin && currentProfile && (
+          <UsersBoardModal
+            isOpen={showUsersBoard}
+            currentAdminUid={currentProfile.uid}
+            departments={departments}
+            users={managedUsers}
+            invites={userInvites}
+            boards={firestoreBoards}
+            onSyncVisibility={async (nextUsers, targetBoards) => {
+              await syncWorkspaceVisibility(nextUsers, targetBoards ?? firestoreBoards);
+            }}
+            onClose={() => setShowUsersBoard(false)}
+          />
+        )}
       </div>
     </>
   );

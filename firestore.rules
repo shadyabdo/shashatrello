@@ -20,18 +20,169 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'qwertyuiop88vm@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasManagedProfile() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/managedUsers/$(request.auth.uid));
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/managedUsers/$(request.auth.uid)).data;
+    }
+
+    function isActiveWorkspaceUser() {
+      return isAdmin() || (
+        hasManagedProfile() &&
+        userProfile().active == true
+      );
+    }
+
+    function hasUserPermission(permKey) {
+      return isAdmin() || (
+        isActiveWorkspaceUser() &&
+        userProfile().permissions is map &&
+        permKey in userProfile().permissions &&
+        userProfile().permissions[permKey] == true
+      );
+    }
+
     function isBoardExists(boardId) {
       return exists(/databases/$(database)/documents/boards/$(boardId));
     }
 
+    function isValidPermissionsMap(perms) {
+      return perms is map &&
+             perms.keys().hasAll(['canCreateCards', 'canEditCards', 'canMoveCards', 'canDeleteCards']) &&
+             perms.keys().hasOnly(['canCreateCards', 'canEditCards', 'canMoveCards', 'canDeleteCards']) &&
+             perms.canCreateCards is bool &&
+             perms.canEditCards is bool &&
+             perms.canMoveCards is bool &&
+             perms.canDeleteCards is bool;
+    }
+
+    function isValidVisibilityPayload(data) {
+      return (!('visibilityMode' in data) || (data.visibilityMode in ['system', 'restricted'])) &&
+             (!('allowedDepartmentIds' in data) || (data.allowedDepartmentIds is list && data.allowedDepartmentIds.size() <= 30)) &&
+             (!('deniedDepartmentIds' in data) || (data.deniedDepartmentIds is list && data.deniedDepartmentIds.size() <= 30)) &&
+             (!('allowedUserIds' in data) || (data.allowedUserIds is list && data.allowedUserIds.size() <= 200)) &&
+             (!('deniedUserIds' in data) || (data.deniedUserIds is list && data.deniedUserIds.size() <= 200)) &&
+             (!('visibleTo' in data) || (data.visibleTo is list && data.visibleTo.size() <= 200));
+    }
+
+    function canSeeResource(data) {
+      return isAdmin() || (
+        isActiveWorkspaceUser() &&
+        'visibleTo' in data &&
+        data.visibleTo is list &&
+        request.auth.uid in data.visibleTo &&
+        (!('deniedUserIds' in data) || !(request.auth.uid in data.deniedUserIds))
+      );
+    }
+
     // ---- Validation Blueprints ----
+    function isValidAdminDoc(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+             isValidId(data.uid) && data.uid == userId &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidDepartment(data) {
+      return data.keys().hasAll(['name', 'color', 'createdBy', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['name', 'color', 'description', 'createdBy', 'createdAt', 'updatedAt']) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.color is string && data.color.size() >= 1 && data.color.size() <= 30 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             isValidId(data.createdBy) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidManagedUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'inviteId', 'createdAt', 'updatedAt']) &&
+             isValidId(data.uid) && data.uid == userId &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.role in ['admin', 'manager', 'member', 'viewer'] &&
+             data.departmentIds is list && data.departmentIds.size() <= 30 &&
+             (data.departmentIds.size() == 0 || data.departmentIds[0] is string) &&
+             isValidPermissionsMap(data.permissions) &&
+             data.active is bool &&
+             (!('inviteId' in data) || isValidId(data.inviteId)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidUserInvite(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.role in ['admin', 'manager', 'member', 'viewer'] &&
+             data.departmentIds is list && data.departmentIds.size() <= 30 &&
+             (data.departmentIds.size() == 0 || data.departmentIds[0] is string) &&
+             isValidPermissionsMap(data.permissions) &&
+             data.active is bool &&
+             isValidId(data.createdBy) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientId', 'title', 'message', 'type', 'read', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['recipientId', 'title', 'message', 'type', 'read', 'relatedBoardId', 'relatedCardId', 'createdAt', 'updatedAt']) &&
+             isValidId(data.recipientId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.type in ['info', 'permission', 'department', 'card', 'alert'] &&
+             data.read is bool &&
+             (!('relatedBoardId' in data) || isValidId(data.relatedBoardId)) &&
+             (!('relatedCardId' in data) || isValidId(data.relatedCardId)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
     function isValidBoard(data) {
       return data.keys().hasAll(['title', 'columns', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['title', 'columns', 'createdAt', 'updatedAt', 'ownerId']) &&
+             data.keys().hasOnly([
+               'title', 'columns', 'ownerId', 'boardKind', 'isFixed',
+               'visibilityMode', 'allowedDepartmentIds', 'deniedDepartmentIds',
+               'allowedUserIds', 'deniedUserIds', 'visibleTo',
+               'createdAt', 'updatedAt'
+             ]) &&
              (!('ownerId' in data) || isValidId(data.ownerId)) &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             (!('boardKind' in data) || (data.boardKind in ['standard', 'clients'])) &&
+             (!('isFixed' in data) || (data.isFixed is bool)) &&
              data.columns is list && data.columns.size() <= 30 &&
              (data.columns.size() == 0 || data.columns[0] is map) &&
+             isValidVisibilityPayload(data) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
     }
@@ -40,14 +191,20 @@ service cloud.firestore {
       return data.keys().hasAll(['boardId', 'columnId', 'order', 'title', 'checklist', 'subCards', 'completed', 'createdAt', 'updatedAt']) &&
              data.keys().hasOnly([
                'ownerId', 'boardId', 'columnId', 'order', 'title',
+               'clientCode', 'clientPhone',
                'description', 'imageUrl', 'dueDate', 'priority',
-               'checklist', 'subCards', 'completed', 'createdAt', 'updatedAt'
+               'checklist', 'subCards', 'completed',
+               'visibilityMode', 'allowedDepartmentIds', 'deniedDepartmentIds',
+               'allowedUserIds', 'deniedUserIds', 'visibleTo',
+               'createdAt', 'updatedAt'
              ]) &&
              (!('ownerId' in data) || isValidId(data.ownerId)) &&
              isValidId(data.boardId) && data.boardId == boardId &&
              isValidId(data.columnId) &&
              data.order is number && data.order >= 0 && data.order <= 1000000 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+             (!('clientCode' in data) || (data.clientCode is string && data.clientCode.size() >= 1 && data.clientCode.size() <= 32 && data.clientCode.matches('^[A-Z0-9\\-]+$'))) &&
+             (!('clientPhone' in data) || (data.clientPhone is string && data.clientPhone.size() <= 32)) &&
              (!('description' in data) || (data.description is string && data.description.size() <= 10000)) &&
              (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 2048 && data.imageUrl.matches('^https?://.*'))) &&
              (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 64)) &&
@@ -57,21 +214,18 @@ service cloud.firestore {
              data.subCards is list && data.subCards.size() <= 50 &&
              (data.subCards.size() == 0 || data.subCards[0] is map) &&
              data.completed is bool &&
+             isValidVisibilityPayload(data) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
     }
 
     // ---- Action-Based Update Helpers ----
-    function isBoardRenameAction() {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
-    }
-
-    function isBoardColumnsAction() {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['columns', 'updatedAt']);
-    }
-
-    function isBoardFullEditAction() {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['title', 'columns', 'updatedAt']);
+    function isBoardAdminUpdateAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'title', 'columns', 'visibilityMode',
+        'allowedDepartmentIds', 'deniedDepartmentIds',
+        'allowedUserIds', 'deniedUserIds', 'visibleTo', 'updatedAt'
+      ]);
     }
 
     function isCardMoveOrReorderAction() {
@@ -80,40 +234,176 @@ service cloud.firestore {
 
     function isCardContentUpdateAction() {
       return incoming().diff(existing()).affectedKeys().hasOnly([
-        'title', 'description', 'imageUrl', 'dueDate', 'priority', 'checklist', 'subCards', 'completed', 'updatedAt'
+        'title', 'clientPhone', 'description', 'imageUrl', 'dueDate', 'priority', 'checklist', 'subCards', 'completed', 'updatedAt'
       ]);
     }
 
-    // ---- Collection Rules (Login-Free Workspace with Strict Schema Validation) ----
+    function isCardVisibilityUpdateAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'visibilityMode', 'allowedDepartmentIds', 'deniedDepartmentIds',
+        'allowedUserIds', 'deniedUserIds', 'visibleTo', 'updatedAt'
+      ]);
+    }
 
-    // 1. Boards
+    function matchesUserInvite(data, userId) {
+      return isVerifiedEmail() &&
+             'inviteId' in data &&
+             isValidId(data.inviteId) &&
+             exists(/databases/$(database)/documents/userInvites/$(data.inviteId)) &&
+             get(/databases/$(database)/documents/userInvites/$(data.inviteId)).data.email == request.auth.token.email &&
+             get(/databases/$(database)/documents/userInvites/$(data.inviteId)).data.active == true &&
+             data.uid == userId &&
+             data.email == request.auth.token.email &&
+             data.role == get(/databases/$(database)/documents/userInvites/$(data.inviteId)).data.role &&
+             data.departmentIds == get(/databases/$(database)/documents/userInvites/$(data.inviteId)).data.departmentIds &&
+             data.permissions == get(/databases/$(database)/documents/userInvites/$(data.inviteId)).data.permissions &&
+             data.active == true;
+    }
+
+    // ---- Collection Rules ----
+
+    // 1. Admins Registry
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if ((isBootstrappedAdmin() && isOwner(userId)) || isAdmin()) &&
+                       isValidId(userId) &&
+                       isValidAdminDoc(incoming(), userId) &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+                       isValidId(userId) &&
+                       isValidAdminDoc(incoming(), userId) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. Departments (Admin-only management, readable by active users)
+    match /departments/{departmentId} {
+      allow get: if isValidId(departmentId) && isActiveWorkspaceUser();
+      allow list: if isActiveWorkspaceUser();
+      allow create: if isAdmin() &&
+                       isValidId(departmentId) &&
+                       isValidDepartment(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+                       isValidId(departmentId) &&
+                       isValidDepartment(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'description', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(departmentId);
+    }
+
+    // 3. Managed Users (Admin-only management; users read their own profile)
+    match /managedUsers/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+                       isValidManagedUser(incoming(), userId) &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time &&
+                       (
+                         isAdmin() ||
+                         (isBootstrappedAdmin() && isOwner(userId) && incoming().role == 'admin') ||
+                         (isOwner(userId) && matchesUserInvite(incoming(), userId))
+                       );
+      allow update: if isAdmin() &&
+                       isValidId(userId) &&
+                       isValidManagedUser(incoming(), userId) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'role', 'departmentIds', 'permissions', 'active', 'updatedAt'
+                       ]);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 4. User Invites (Admin creates; verified email user can query own invite)
+    match /userInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && (isAdmin() || (isVerifiedEmail() && existing().email == request.auth.token.email));
+      allow list: if isAdmin() || (isVerifiedEmail() && existing().email == request.auth.token.email);
+      allow create: if isAdmin() &&
+                       isValidId(inviteId) &&
+                       isValidUserInvite(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+                       isValidId(inviteId) &&
+                       isValidUserInvite(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'role', 'departmentIds', 'permissions', 'active', 'updatedAt'
+                       ]);
+      allow delete: if isValidId(inviteId) && (isAdmin() || (isVerifiedEmail() && existing().email == request.auth.token.email));
+    }
+
+    // 5. Notifications (Recipient-scoped reads & mark-read; Admin sends)
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().recipientId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().recipientId == request.auth.uid || isAdmin());
+      allow create: if isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time &&
+                       (isAdmin() || (isActiveWorkspaceUser() && incoming().recipientId == request.auth.uid));
+      allow update: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       (existing().recipientId == request.auth.uid || isAdmin()) &&
+                       isValidNotification(incoming()) &&
+                       incoming().recipientId == existing().recipientId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(notificationId) && (existing().recipientId == request.auth.uid || isAdmin());
+    }
+
+    // 6. Boards (Admin creates/edits/deletes; Users only read/list boards where visibleTo contains uid)
     match /boards/{boardId} {
-      allow get: if isValidId(boardId);
-      allow list: if request.time is timestamp;
-      allow create: if isValidId(boardId) &&
+      allow get: if isValidId(boardId) && canSeeResource(existing());
+      allow list: if isAdmin() || (isActiveWorkspaceUser() && request.auth.uid in existing().visibleTo);
+      allow create: if isAdmin() &&
+                       isValidId(boardId) &&
                        isValidBoard(incoming()) &&
                        incoming().createdAt == request.time &&
                        incoming().updatedAt == request.time;
-      allow update: if isValidId(boardId) &&
+      allow update: if isAdmin() &&
+                       isValidId(boardId) &&
                        isValidBoard(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt == request.time &&
-                       (isBoardRenameAction() || isBoardColumnsAction() || isBoardFullEditAction());
-      allow delete: if isValidId(boardId);
+                       isBoardAdminUpdateAction();
+      allow delete: if isAdmin() &&
+                       isValidId(boardId) &&
+                       boardId != 'board-clients-fixed' &&
+                       (!('isFixed' in existing()) || existing().isFixed != true);
 
-      // 2. Cards Subcollection
+      // 7. Cards Subcollection (Visibility gated by visibleTo + deniedUserIds & permissions)
       match /cards/{cardId} {
-        allow get: if isValidId(boardId) &&
-                      isValidId(cardId) &&
-                      request.time is timestamp;
-        allow list: if isValidId(boardId) &&
-                       request.time is timestamp;
+        allow get: if isValidId(boardId) && isValidId(cardId) && canSeeResource(existing());
+        allow list: if isValidId(boardId) && (
+          isAdmin() ||
+          (isActiveWorkspaceUser() && request.auth.uid in existing().visibleTo)
+        );
         allow create: if isValidId(boardId) &&
                          isValidId(cardId) &&
                          isValidCard(incoming(), boardId) &&
                          incoming().createdAt == request.time &&
                          incoming().updatedAt == request.time &&
-                         isBoardExists(boardId);
+                         isBoardExists(boardId) &&
+                         (
+                           isAdmin() ||
+                           (hasUserPermission('canCreateCards') && 'visibleTo' in incoming() && request.auth.uid in incoming().visibleTo)
+                         );
         allow update: if isValidId(boardId) &&
                          isValidId(cardId) &&
                          isValidCard(incoming(), boardId) &&
@@ -121,10 +411,22 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt == request.time &&
                          isBoardExists(boardId) &&
-                         (isCardMoveOrReorderAction() || isCardContentUpdateAction());
+                         (
+                           (isAdmin() && (isCardMoveOrReorderAction() || isCardContentUpdateAction() || isCardVisibilityUpdateAction())) ||
+                           (
+                             canSeeResource(existing()) &&
+                             (
+                               (isCardMoveOrReorderAction() && hasUserPermission('canMoveCards')) ||
+                               (isCardContentUpdateAction() && hasUserPermission('canEditCards'))
+                             )
+                           )
+                         );
         allow delete: if isValidId(boardId) &&
                          isValidId(cardId) &&
-                         request.time is timestamp;
+                         (
+                           isAdmin() ||
+                           (canSeeResource(existing()) && hasUserPermission('canDeleteCards'))
+                         );
       }
     }
   }

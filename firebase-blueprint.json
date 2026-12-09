@@ -1,20 +1,28 @@
 {
   "entities": {
-    "Board": {
-      "title": "Board",
-      "description": "Kanban workspace board with bounded ordered column headers.",
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator registry entry keyed by verified Firebase UID.",
       "type": "object",
       "properties": {
-        "title": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Admin Firebase UID matching document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Admin email address."
+        },
+        "displayName": {
           "type": "string",
           "minLength": 1,
           "maxLength": 120,
-          "description": "Board display title."
-        },
-        "columns": {
-          "type": "array",
-          "description": "Bounded ordered list of column metadata objects {id, title} (max 30).",
-          "maxLength": 30
+          "description": "Admin display name."
         },
         "createdAt": {
           "type": "string",
@@ -24,101 +32,392 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server-validated last update timestamp."
+          "description": "Server-validated update timestamp."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Organization section/department managed exclusively by administrators.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Department display name."
+        },
+        "color": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Accent color key."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional department description."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of creating admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "color", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ManagedUser": {
+      "title": "ManagedUser",
+      "description": "Workspace user profile with admin-assigned role, departments, and card permissions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "User email address."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "manager", "member", "viewer"],
+          "description": "Admin-assigned role."
+        },
+        "departmentIds": {
+          "type": "array",
+          "maxLength": 30,
+          "description": "Assigned department IDs."
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Granular card permission flags {canCreateCards, canEditCards, canMoveCards, canDeleteCards}."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether account is active."
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Optional invite ID used during claim."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "departmentIds", "permissions", "active", "createdAt", "updatedAt"]
+    },
+    "UserInvite": {
+      "title": "UserInvite",
+      "description": "Admin-provisioned invitation record allowing verified email users to claim assigned role/departments.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "manager", "member", "viewer"]
+        },
+        "departmentIds": {
+          "type": "array",
+          "maxLength": 30
+        },
+        "permissions": {
+          "type": "object"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "role", "departmentIds", "permissions", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-scoped system alerts and notifications.",
+      "type": "object",
+      "properties": {
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "type": {
+          "type": "string",
+          "enum": ["info", "permission", "department", "card", "alert"]
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "relatedBoardId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "relatedCardId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["recipientId", "title", "message", "type", "read", "createdAt", "updatedAt"]
+    },
+    "Board": {
+      "title": "Board",
+      "description": "Kanban workspace board with column headers and admin-controlled system/department/user visibility.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "boardKind": {
+          "type": "string",
+          "enum": ["standard", "clients"],
+          "description": "Special board type (e.g. fixed clients directory)."
+        },
+        "isFixed": {
+          "type": "boolean",
+          "description": "Whether the board is pinned and non-deletable."
+        },
+        "columns": {
+          "type": "array",
+          "maxLength": 30
+        },
+        "visibilityMode": {
+          "type": "string",
+          "enum": ["system", "restricted"]
+        },
+        "allowedDepartmentIds": {
+          "type": "array",
+          "maxLength": 30
+        },
+        "deniedDepartmentIds": {
+          "type": "array",
+          "maxLength": 30
+        },
+        "allowedUserIds": {
+          "type": "array",
+          "maxLength": 200
+        },
+        "deniedUserIds": {
+          "type": "array",
+          "maxLength": 200
+        },
+        "visibleTo": {
+          "type": "array",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
         }
       },
       "required": ["title", "columns", "createdAt", "updatedAt"]
     },
     "Card": {
       "title": "Card",
-      "description": "Task card stored under a parent board with checklists, nested sub-cards, and metadata.",
+      "description": "Task card with checklists, sub-cards, and per-department / per-user / system visibility controls.",
       "type": "object",
       "properties": {
         "boardId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Immutable parent board ID."
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "columnId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "ID of the column within the board containing this card."
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "order": {
-          "type": "number",
-          "description": "Sort position within the column (0 to 1000000)."
+          "type": "number"
         },
         "title": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 300,
-          "description": "Card title."
+          "maxLength": 300
+        },
+        "clientCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Auto-generated unique client code for clients board cards."
+        },
+        "clientPhone": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Client phone number."
         },
         "description": {
           "type": "string",
-          "maxLength": 10000,
-          "description": "Optional detailed task description."
+          "maxLength": 10000
         },
         "imageUrl": {
           "type": "string",
           "maxLength": 2048,
-          "pattern": "^https?://.*",
-          "description": "Optional HTTP/HTTPS cover image URL."
+          "pattern": "^https?://.*"
         },
         "dueDate": {
           "type": "string",
-          "maxLength": 64,
-          "description": "Optional ISO date string."
+          "maxLength": 64
         },
         "priority": {
           "type": "string",
-          "enum": ["low", "medium", "high"],
-          "description": "Optional task priority."
+          "enum": ["low", "medium", "high"]
         },
         "checklist": {
           "type": "array",
-          "maxLength": 100,
-          "description": "Bounded list of checklist items (max 100)."
+          "maxLength": 100
         },
         "subCards": {
           "type": "array",
-          "maxLength": 50,
-          "description": "Bounded list of nested sub-cards (max 50)."
+          "maxLength": 50
         },
         "completed": {
-          "type": "boolean",
-          "description": "Completion flag."
+          "type": "boolean"
+        },
+        "visibilityMode": {
+          "type": "string",
+          "enum": ["system", "restricted"]
+        },
+        "allowedDepartmentIds": {
+          "type": "array",
+          "maxLength": 30
+        },
+        "deniedDepartmentIds": {
+          "type": "array",
+          "maxLength": 30
+        },
+        "allowedUserIds": {
+          "type": "array",
+          "maxLength": 200
+        },
+        "deniedUserIds": {
+          "type": "array",
+          "maxLength": 200
+        },
+        "visibleTo": {
+          "type": "array",
+          "maxLength": 200
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server-validated creation timestamp."
+          "format": "date-time"
         },
         "updatedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server-validated last update timestamp."
+          "format": "date-time"
         }
       },
       "required": ["boardId", "columnId", "order", "title", "checklist", "subCards", "completed", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin lookup table."
+    },
+    "/departments/{departmentId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Admin-defined sections/departments."
+    },
+    "/managedUsers/{userId}": {
+      "schema": { "$ref": "#/entities/ManagedUser" },
+      "description": "Admin-managed user profiles, assigned departments, and permissions."
+    },
+    "/userInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/UserInvite" },
+      "description": "Pending admin invitations for verified email accounts."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Per-user system notifications and alerts."
+    },
     "/boards/{boardId}": {
-      "schema": {
-        "$ref": "#/entities/Board"
-      },
-      "description": "Kanban workspace boards containing ordered column metadata."
+      "schema": { "$ref": "#/entities/Board" },
+      "description": "Workspace boards with visibility allow/deny configuration."
     },
     "/boards/{boardId}/cards/{cardId}": {
-      "schema": {
-        "$ref": "#/entities/Card"
-      },
-      "description": "Task cards belonging to a specific Kanban board."
+      "schema": { "$ref": "#/entities/Card" },
+      "description": "Task cards with per-department, per-user, and system visibility lists."
     }
   }
 }
