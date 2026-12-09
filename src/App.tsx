@@ -303,7 +303,28 @@ function SortableCard({
   const [showMoveModal, setShowMoveModal] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [editTitle, setEditTitle] = useState(card.title);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (isEditingTitle && titleInputRef.current) {
+      titleInputRef.current.focus();
+      titleInputRef.current.select();
+    }
+  }, [isEditingTitle]);
+
+  useEffect(() => {
+    setEditTitle(card.title);
+  }, [card.title]);
+
+  const handleSaveTitle = () => {
+    if (editTitle.trim()) {
+      onUpdateCard(card.id, columnId, { title: editTitle.trim() });
+    }
+    setIsEditingTitle(false);
+  };
   
   const {
     attributes,
@@ -393,7 +414,39 @@ function SortableCard({
         />
         <div className="flex items-start gap-2">
           <GripVertical className="w-4 h-4 text-gray-400 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
-          <p className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">{card.title}</p>
+          {isEditingTitle ? (
+            <textarea
+              ref={titleInputRef}
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              onBlur={handleSaveTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSaveTitle();
+                }
+                if (e.key === 'Escape') {
+                  setEditTitle(card.title);
+                  setIsEditingTitle(false);
+                }
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              rows={2}
+              className="flex-1 w-full p-1.5 border border-blue-400 rounded-md text-sm font-medium text-gray-800 bg-white resize-none focus:outline-none focus:ring-1 focus:ring-blue-500 leading-relaxed"
+            />
+          ) : (
+            <p
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsEditingTitle(true);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="text-sm font-medium text-gray-800 flex-1 leading-relaxed cursor-text hover:bg-blue-50 rounded px-1 -mx-1 transition-colors"
+              title="انقر لتعديل اسم المهمة"
+            >
+              {card.title}
+            </p>
+          )}
           <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
             <button
               onClick={(e) => {
@@ -478,6 +531,7 @@ function DroppableColumn({
   onDeleteCard,
   onMoveCard,
   onUpdateCard,
+  onUpdateColumn,
   boards,
   currentBoardId,
 }: {
@@ -486,12 +540,34 @@ function DroppableColumn({
   onDeleteCard: (cardId: string, columnId: string) => void;
   onMoveCard: (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => void;
   onUpdateCard: (cardId: string, columnId: string, updates: Partial<Card>) => void;
+  onUpdateColumn: (columnId: string, updates: Partial<Column>) => void;
   boards: Board[];
   currentBoardId: string;
 }) {
   const [isAdding, setIsAdding] = useState(false);
   const [newCardTitle, setNewCardTitle] = useState('');
+  const [isEditingColumnTitle, setIsEditingColumnTitle] = useState(false);
+  const [editColumnTitle, setEditColumnTitle] = useState(column.title);
   const inputRef = useRef<HTMLInputElement>(null);
+  const columnTitleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isEditingColumnTitle && columnTitleInputRef.current) {
+      columnTitleInputRef.current.focus();
+      columnTitleInputRef.current.select();
+    }
+  }, [isEditingColumnTitle]);
+
+  useEffect(() => {
+    setEditColumnTitle(column.title);
+  }, [column.title]);
+
+  const handleSaveColumnTitle = () => {
+    if (editColumnTitle.trim()) {
+      onUpdateColumn(column.id, { title: editColumnTitle.trim() });
+    }
+    setIsEditingColumnTitle(false);
+  };
 
   const { setNodeRef, isOver } = useDroppable({
     id: column.id,
@@ -514,8 +590,31 @@ function DroppableColumn({
 
   return (
     <div className="column-container">
-      <div className="p-3 pb-2 flex items-center justify-between border-b border-white/10">
-        <h3 className="font-bold text-sm text-white">{column.title}</h3>
+      <div className="p-3 pb-2 flex items-center justify-between gap-2 border-b border-white/10">
+        {isEditingColumnTitle ? (
+          <input
+            ref={columnTitleInputRef}
+            value={editColumnTitle}
+            onChange={(e) => setEditColumnTitle(e.target.value)}
+            onBlur={handleSaveColumnTitle}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleSaveColumnTitle();
+              if (e.key === 'Escape') {
+                setEditColumnTitle(column.title);
+                setIsEditingColumnTitle(false);
+              }
+            }}
+            className="flex-1 bg-white/20 text-white px-2 py-0.5 rounded text-sm font-bold focus:outline-none focus:ring-2 focus:ring-white/50"
+          />
+        ) : (
+          <h3
+            onClick={() => setIsEditingColumnTitle(true)}
+            className="font-bold text-sm text-white cursor-pointer hover:bg-white/10 px-1 -mx-1 rounded transition-colors truncate"
+            title="انقر لتعديل اسم القائمة"
+          >
+            {column.title}
+          </h3>
+        )}
         <span className="text-xs text-white/70 bg-white/10 px-2 py-0.5 rounded-full font-medium">
           {column.cards.length}
         </span>
@@ -780,6 +879,13 @@ function BoardView({
     onUpdateBoard({ ...board, columns: newColumns });
   };
 
+  const handleUpdateColumn = (columnId: string, updates: Partial<Column>) => {
+    const newColumns = board.columns.map((col) =>
+      col.id === columnId ? { ...col, ...updates } : col
+    );
+    onUpdateBoard({ ...board, columns: newColumns });
+  };
+
   const handleMoveCard = (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => {
     // Find the card to move
     const cardInfo = findCard(cardId);
@@ -926,6 +1032,7 @@ function BoardView({
                   onDeleteCard={handleDeleteCard}
                   onMoveCard={handleMoveCard}
                   onUpdateCard={handleUpdateCard}
+                  onUpdateColumn={handleUpdateColumn}
                   boards={boards}
                   currentBoardId={board.id}
                 />
