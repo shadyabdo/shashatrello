@@ -52,6 +52,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { v4 as uuidv4 } from 'uuid';
 import confetti from 'canvas-confetti';
 
+const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
+
 // ---- Image Upload & Cover Processing Pipeline ----
 // Stores user-provided ImgBB key if they explicitly choose external cloud hosting
 const IMGBB_API_KEY_STORAGE = 'imgbb-api-key';
@@ -222,9 +224,25 @@ export async function uploadImageWithFallback(file: File | Blob): Promise<string
 }
 
 // Settings modal for configuring Image options & optional ImgBB API key (Tuned for #1F1F1F)
-function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
+function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const [key, setKey] = useState(getCustomImgbbApiKey());
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setKey(getCustomImgbbApiKey());
+      setSavedSuccess(false);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   const handleSave = () => {
     setStoredImgbbApiKey(key);
@@ -244,87 +262,106 @@ function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-[440px] max-w-[92vw] text-white"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-bold text-white flex items-center gap-2">
-            <KeyRound className="w-5 h-5 text-blue-400" />
-            إعدادات رفع وحفظ الصور
-          </h3>
-          <button
-            onClick={onClose}
-            className="p-1 hover:bg-[#333333] rounded-lg text-gray-400 hover:text-white transition-colors"
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          onClick={onClose}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 8 }}
+            transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+            className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-[440px] max-w-[92vw] text-white"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-blue-400" />
+                إعدادات رفع وحفظ الصور
+              </h3>
+              <button
+                onClick={onClose}
+                className="p-1 hover:bg-[#333333] rounded-lg text-gray-400 hover:text-white transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-        <div className="bg-[#1C1C1C] border border-emerald-500/30 rounded-xl p-3.5 mb-4 text-xs text-gray-300 space-y-1.5">
-          <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-            <Check className="w-4 h-4" />
-            <span>الحفظ المباشر الذكي مفعل تلقائياً</span>
-          </div>
-          <p className="text-gray-400 leading-relaxed">
-            يمكنك رفع الصور من جهازك، سحبها وإفلاتها مباشرة، أو لصقها عبر (Ctrl+V) بدون الحاجة لأي مفاتيح أو إعدادات خارجية.
-          </p>
-        </div>
+            <div className="bg-[#1C1C1C] border border-emerald-500/30 rounded-xl p-3.5 mb-4 text-xs text-gray-300 space-y-1.5">
+              <div className="flex items-center gap-2 text-emerald-400 font-semibold">
+                <Check className="w-4 h-4" />
+                <span>الحفظ المباشر الذكي مفعل تلقائياً</span>
+              </div>
+              <p className="text-gray-400 leading-relaxed">
+                يمكنك رفع الصور من جهازك، سحبها وإفلاتها مباشرة، أو لصقها عبر (Ctrl+V) بدون الحاجة لأي مفاتيح أو إعدادات خارجية.
+              </p>
+            </div>
 
-        <div className="space-y-3">
-          <div>
-            <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-              مفتاح ImgBB السحابي (اختياري فقط)
-            </label>
-            <p className="text-xs text-gray-400 mb-2 leading-relaxed">
-              إذا أردت رفع الصور إلى سحابة ImgBB الخارجية بدلاً من الحفظ المدمج، ضع المفتاح هنا. يمكنك تركه فارغاً.
-            </p>
-            <input
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              placeholder="اتركه فارغاً للاعتماد على الرفع المباشر الفوري..."
-              dir="ltr"
-              className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs focus:outline-none focus:border-blue-500 font-mono text-white placeholder-gray-500"
-            />
-          </div>
-        </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  مفتاح ImgBB السحابي (اختياري فقط)
+                </label>
+                <p className="text-xs text-gray-400 mb-2 leading-relaxed">
+                  إذا أردت رفع الصور إلى سحابة ImgBB الخارجية بدلاً من الحفظ المدمج، ضع المفتاح هنا. يمكنك تركه فارغاً.
+                </p>
+                <input
+                  value={key}
+                  onChange={(e) => setKey(e.target.value)}
+                  placeholder="اتركه فارغاً للاعتماد على الرفع المباشر الفوري..."
+                  dir="ltr"
+                  className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs focus:outline-none focus:border-blue-500 font-mono text-white placeholder-gray-500"
+                />
+              </div>
+            </div>
 
-        {savedSuccess && (
-          <div className="mt-3 text-xs text-emerald-400 font-medium flex items-center gap-1.5">
-            <Check className="w-4 h-4" />
-            <span>تم حفظ الإعدادات بنجاح!</span>
-          </div>
-        )}
+            <AnimatePresence>
+              {savedSuccess && (
+                <motion.div
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className="mt-3 text-xs text-emerald-400 font-medium flex items-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>تم حفظ الإعدادات بنجاح!</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-        <div className="flex gap-2.5 mt-5">
-          <button
-            onClick={handleSave}
-            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium text-sm transition-colors"
-          >
-            حفظ
-          </button>
-          {key && (
-            <button
-              onClick={handleClear}
-              className="px-3 py-2.5 border border-rose-500/40 text-rose-300 hover:bg-rose-500/15 rounded-xl text-xs font-medium transition-colors"
-              title="مسح المفتاح والاعتماد على الرفع المباشر"
-            >
-              مسح المفتاح
-            </button>
-          )}
-          <button
-            onClick={onClose}
-            className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] text-sm transition-colors"
-          >
-            إغلاق
-          </button>
-        </div>
-      </div>
-    </div>
+            <div className="flex gap-2.5 mt-5">
+              <button
+                onClick={handleSave}
+                className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium text-sm transition-colors"
+              >
+                حفظ
+              </button>
+              {key && (
+                <button
+                  onClick={handleClear}
+                  className="px-3 py-2.5 border border-rose-500/40 text-rose-300 hover:bg-rose-500/15 rounded-xl text-xs font-medium transition-colors"
+                  title="مسح المفتاح والاعتماد على الرفع المباشر"
+                >
+                  مسح المفتاح
+                </button>
+              )}
+              <button
+                onClick={onClose}
+                className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] text-sm transition-colors"
+              >
+                إغلاق
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -734,6 +771,7 @@ function BoardSwitcherModal({
 
 // Move Card Modal (بدون ظل)
 function MoveCardModal({
+  isOpen,
   card,
   boards,
   currentBoardId,
@@ -741,6 +779,7 @@ function MoveCardModal({
   onMove,
   onClose,
 }: {
+  isOpen: boolean;
   card: Card;
   boards: Board[];
   currentBoardId: string;
@@ -750,6 +789,22 @@ function MoveCardModal({
 }) {
   const [selectedBoardId, setSelectedBoardId] = useState(currentBoardId);
   const [selectedColumnId, setSelectedColumnId] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedBoardId(currentBoardId);
+      setSelectedColumnId('');
+    }
+  }, [isOpen, currentBoardId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   const selectedBoard = boards.find((b) => b.id === selectedBoardId);
   const availableColumns =
@@ -764,88 +819,100 @@ function MoveCardModal({
   }, [selectedBoardId, boards, currentBoardId, currentColumnId, selectedColumnId]);
 
   return (
-    <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-96 max-w-[92vw] text-white"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-bold text-white flex items-center gap-2">
-            <Layers className="w-5 h-5 text-blue-400" />
-            نقل المهمة
-          </h3>
-          <button
-            onClick={onClose}
-            className="p-1 hover:bg-[#333333] rounded-lg text-gray-400 hover:text-white transition-colors"
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          onClick={onClose}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 8 }}
+            transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+            className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-96 max-w-[92vw] text-white"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-        <p className="text-sm text-gray-300 mb-4 truncate">نقل: «{card.title}»</p>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                <Layers className="w-5 h-5 text-blue-400" />
+                نقل المهمة
+              </h3>
+              <button
+                onClick={onClose}
+                className="p-1 hover:bg-[#333333] rounded-lg text-gray-400 hover:text-white transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-gray-300 mb-4 truncate">نقل: «{card.title}»</p>
 
-        <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
-              اختر اللوحة
-            </label>
-            <select
-              value={selectedBoardId}
-              onChange={(e) => {
-                setSelectedBoardId(e.target.value);
-                setSelectedColumnId('');
-              }}
-              className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
-            >
-              {boards.map((b) => (
-                <option key={b.id} value={b.id} className="bg-[#262626]">
-                  {b.title}
-                </option>
-              ))}
-            </select>
-          </div>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
+                  اختر اللوحة
+                </label>
+                <select
+                  value={selectedBoardId}
+                  onChange={(e) => {
+                    setSelectedBoardId(e.target.value);
+                    setSelectedColumnId('');
+                  }}
+                  className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
+                >
+                  {boards.map((b) => (
+                    <option key={b.id} value={b.id} className="bg-[#262626]">
+                      {b.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
-              اختر القائمة
-            </label>
-            <select
-              value={selectedColumnId}
-              onChange={(e) => setSelectedColumnId(e.target.value)}
-              className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
-            >
-              {availableColumns.map((c) => (
-                <option key={c.id} value={c.id} className="bg-[#262626]">
-                  {c.title}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
+                  اختر القائمة
+                </label>
+                <select
+                  value={selectedColumnId}
+                  onChange={(e) => setSelectedColumnId(e.target.value)}
+                  className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
+                >
+                  {availableColumns.map((c) => (
+                    <option key={c.id} value={c.id} className="bg-[#262626]">
+                      {c.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
-        <div className="flex gap-2.5 mt-6">
-          <button
-            onClick={() => {
-              if (selectedColumnId) {
-                onMove(selectedBoardId, selectedColumnId);
-              }
-            }}
-            disabled={!selectedColumnId}
-            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            نقل
-          </button>
-          <button
-            onClick={onClose}
-            className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] transition-colors"
-          >
-            إلغاء
-          </button>
-        </div>
-      </div>
-    </div>
+            <div className="flex gap-2.5 mt-6">
+              <button
+                onClick={() => {
+                  if (selectedColumnId) {
+                    onMove(selectedBoardId, selectedColumnId);
+                  }
+                }}
+                disabled={!selectedColumnId}
+                className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                نقل
+              </button>
+              <button
+                onClick={onClose}
+                className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] transition-colors"
+              >
+                إلغاء
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -879,84 +946,97 @@ function SortableSubCardItem({
   const nestedStats = getSubCardsStats(sub);
 
   return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className="group flex items-center gap-3 p-3.5 bg-[#333333] hover:bg-[#3B3B3B] border border-[#444444] rounded-xl transition-colors"
-    >
-      <button
-        type="button"
-        {...attributes}
-        {...listeners}
-        className="p-1 text-gray-400 hover:text-white cursor-grab active:cursor-grabbing flex-shrink-0"
-        title="سحب لإعادة الترتيب"
+    <div ref={setNodeRef} style={style}>
+      <motion.div
+        initial={{ opacity: 0, y: -10, scale: 0.96, height: 0, marginBottom: 0 }}
+        animate={{ opacity: 1, y: 0, scale: 1, height: 'auto', marginBottom: 10 }}
+        exit={{
+          opacity: 0,
+          scale: 0.93,
+          y: -6,
+          height: 0,
+          marginBottom: 0,
+          transition: { duration: 0.22, ease: SMOOTH_EASE },
+        }}
+        transition={{ duration: 0.26, ease: SMOOTH_EASE }}
+        className="overflow-hidden"
       >
-        <GripVertical className="w-4 h-4" />
-      </button>
+        <div className="group flex items-center gap-3 p-3.5 bg-[#333333] hover:bg-[#3B3B3B] border border-[#444444] rounded-xl transition-colors">
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            className="p-1 text-gray-400 hover:text-white cursor-grab active:cursor-grabbing flex-shrink-0"
+            title="سحب لإعادة الترتيب"
+          >
+            <GripVertical className="w-4 h-4" />
+          </button>
 
-      {/* Checkbox to toggle done */}
-      <input
-        type="checkbox"
-        checked={!!sub.completed}
-        onChange={onToggleComplete}
-        className="w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
-      />
+          {/* Checkbox to toggle done */}
+          <input
+            type="checkbox"
+            checked={!!sub.completed}
+            onChange={onToggleComplete}
+            className="w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
+          />
 
-      {/* Title and metadata */}
-      <div
-        onClick={onOpenCard}
-        className="flex-1 min-w-0 cursor-pointer"
-      >
-        <p
-          className={`text-sm font-semibold transition-colors group-hover:text-blue-300 ${
-            sub.completed ? 'line-through text-gray-400' : 'text-white'
-          }`}
-        >
-          {sub.title}
-        </p>
-
-        <div className="mt-1 flex items-center gap-2 flex-wrap text-xs text-gray-300">
-          {sub.priority && (
-            <span
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[sub.priority].className}`}
+          {/* Title and metadata */}
+          <div
+            onClick={onOpenCard}
+            className="flex-1 min-w-0 cursor-pointer"
+          >
+            <p
+              className={`text-sm font-semibold transition-colors group-hover:text-blue-300 ${
+                sub.completed ? 'line-through text-gray-400' : 'text-white'
+              }`}
             >
-              {PRIORITY_META[sub.priority].label}
-            </span>
-          )}
-          {nestedStats.total > 0 && (
-            <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 bg-blue-500/20 px-1.5 py-0.5 rounded border border-blue-500/30">
-              <Layers className="w-2.5 h-2.5" />
-              {nestedStats.total} كروت بالداخل
-            </span>
-          )}
-          {sub.checklist && sub.checklist.length > 0 && (
-            <span className="inline-flex items-center gap-1 text-[10px] text-purple-300 bg-purple-500/20 px-1.5 py-0.5 rounded border border-purple-500/30">
-              <CheckSquare className="w-2.5 h-2.5" />
-              {sub.checklist.filter((i) => i.done).length}/{sub.checklist.length}
-            </span>
-          )}
+              {sub.title}
+            </p>
+
+            <div className="mt-1 flex items-center gap-2 flex-wrap text-xs text-gray-300">
+              {sub.priority && (
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[sub.priority].className}`}
+                >
+                  {PRIORITY_META[sub.priority].label}
+                </span>
+              )}
+              {nestedStats.total > 0 && (
+                <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 bg-blue-500/20 px-1.5 py-0.5 rounded border border-blue-500/30">
+                  <Layers className="w-2.5 h-2.5" />
+                  {nestedStats.total} كروت بالداخل
+                </span>
+              )}
+              {sub.checklist && sub.checklist.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-[10px] text-purple-300 bg-purple-500/20 px-1.5 py-0.5 rounded border border-purple-500/30">
+                  <CheckSquare className="w-2.5 h-2.5" />
+                  {sub.checklist.filter((i) => i.done).length}/{sub.checklist.length}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Action buttons */}
+          <div className="flex items-center gap-1 flex-shrink-0">
+            <button
+              onClick={onOpenCard}
+              className="px-2.5 py-1.5 bg-[#262626] hover:bg-blue-600 text-gray-200 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1 transition-colors border border-[#444444]"
+              title="فتح صفحة هذا الكارت الفرعي"
+            >
+              <span>فتح</span>
+              <ArrowLeft className="w-3 h-3 rtl:rotate-0" />
+            </button>
+
+            <button
+              onClick={onDeleteSubCard}
+              className="p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-colors"
+              title="حذف الكارت الفرعي"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
-      </div>
-
-      {/* Action buttons */}
-      <div className="flex items-center gap-1 flex-shrink-0">
-        <button
-          onClick={onOpenCard}
-          className="px-2.5 py-1.5 bg-[#262626] hover:bg-blue-600 text-gray-200 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1 transition-colors border border-[#444444]"
-          title="فتح صفحة هذا الكارت الفرعي"
-        >
-          <span>فتح</span>
-          <ArrowLeft className="w-3 h-3 rtl:rotate-0" />
-        </button>
-
-        <button
-          onClick={onDeleteSubCard}
-          className="p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-colors"
-          title="حذف الكارت الفرعي"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      </div>
+      </motion.div>
     </div>
   );
 }
@@ -1169,15 +1249,29 @@ function TaskDetailsPage({
       }}
     >
       {/* Visual drag-over banner */}
-      {isPageDragOver && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm border-4 border-dashed border-blue-400 flex flex-col items-center justify-center pointer-events-none p-4">
-          <div className="bg-[#262626] border border-[#555555] px-8 py-6 rounded-2xl flex flex-col items-center gap-3 text-white text-center max-w-md">
-            <ImagePlus className="w-12 h-12 text-blue-400 animate-bounce" />
-            <h3 className="text-lg font-bold">أفلت الصورة هنا لتعيينها كغلاف لهذه المهمة</h3>
-            <p className="text-xs text-gray-400">سيتم ضغط الصورة وحفظها فورياً بجودة عالية</p>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {isPageDragOver && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm border-4 border-dashed border-blue-400 flex flex-col items-center justify-center pointer-events-none p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+              className="bg-[#262626] border border-[#555555] px-8 py-6 rounded-2xl flex flex-col items-center gap-3 text-white text-center max-w-md"
+            >
+              <ImagePlus className="w-12 h-12 text-blue-400 animate-bounce" />
+              <h3 className="text-lg font-bold">أفلت الصورة هنا لتعيينها كغلاف لهذه المهمة</h3>
+              <p className="text-xs text-gray-400">سيتم ضغط الصورة وحفظها فورياً بجودة عالية</p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Top Bar with Breadcrumbs & Actions */}
       <header className="sticky top-0 z-40 bg-[#252525] border-b border-[#363636] px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
@@ -1250,47 +1344,61 @@ function TaskDetailsPage({
           {/* Main Content Area */}
           <div className="space-y-6">
             {/* Cover Image Area */}
-            {card.imageUrl ? (
-              <div className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A] group max-h-80">
-                <img
-                  src={card.imageUrl}
-                  alt={card.title}
-                  className="w-full h-64 sm:h-80 object-cover"
-                />
-                <div className="absolute top-3 left-3 flex items-center gap-2">
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-black/75 hover:bg-black text-white text-xs font-medium rounded-xl backdrop-blur-sm transition-colors border border-white/10"
-                    title="تغيير الصورة"
-                  >
-                    <ImagePlus className="w-3.5 h-3.5 text-blue-400" />
-                    <span>تغيير</span>
-                  </button>
-                  <button
-                    onClick={() => onUpdateCard({ imageUrl: undefined })}
-                    className="p-1.5 bg-black/75 hover:bg-rose-600 text-white rounded-xl backdrop-blur-sm transition-colors border border-white/10"
-                    title="إزالة الصورة"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="group border border-dashed border-[#444444] hover:border-blue-500/70 bg-[#262626]/70 hover:bg-[#262626] rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2"
-              >
-                <div className="p-3 bg-[#333333] group-hover:bg-blue-600/20 text-gray-400 group-hover:text-blue-400 rounded-xl transition-colors">
-                  <ImagePlus className="w-6 h-6" />
-                </div>
-                <div className="text-sm font-semibold text-gray-200 group-hover:text-white">
-                  إضافة صورة غلاف للمهمة
-                </div>
-                <p className="text-xs text-gray-400">
-                  انقر للاختيار من جهازك، أو اسحب الصورة هنا، أو الصقها بالحافظة (Ctrl+V)
-                </p>
-              </div>
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              {card.imageUrl ? (
+                <motion.div
+                  key="cover-image"
+                  initial={{ opacity: 0, scale: 0.97 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.97 }}
+                  transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+                  className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A] group max-h-80"
+                >
+                  <img
+                    src={card.imageUrl}
+                    alt={card.title}
+                    className="w-full h-64 sm:h-80 object-cover"
+                  />
+                  <div className="absolute top-3 left-3 flex items-center gap-2">
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-black/75 hover:bg-black text-white text-xs font-medium rounded-xl backdrop-blur-sm transition-colors border border-white/10"
+                      title="تغيير الصورة"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-blue-400" />
+                      <span>تغيير</span>
+                    </button>
+                    <button
+                      onClick={() => onUpdateCard({ imageUrl: undefined })}
+                      className="p-1.5 bg-black/75 hover:bg-rose-600 text-white rounded-xl backdrop-blur-sm transition-colors border border-white/10"
+                      title="إزالة الصورة"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="cover-empty"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.18 }}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="group border border-dashed border-[#444444] hover:border-blue-500/70 bg-[#262626]/70 hover:bg-[#262626] rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2"
+                >
+                  <div className="p-3 bg-[#333333] group-hover:bg-blue-600/20 text-gray-400 group-hover:text-blue-400 rounded-xl transition-colors">
+                    <ImagePlus className="w-6 h-6" />
+                  </div>
+                  <div className="text-sm font-semibold text-gray-200 group-hover:text-white">
+                    إضافة صورة غلاف للمهمة
+                  </div>
+                  <p className="text-xs text-gray-400">
+                    انقر للاختيار من جهازك، أو اسحب الصورة هنا، أو الصقها بالحافظة (Ctrl+V)
+                  </p>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* Title Section */}
             <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6">
@@ -1358,46 +1466,60 @@ function TaskDetailsPage({
                 )}
               </div>
 
-              {descEditing ? (
-                <div className="space-y-3">
-                  <textarea
-                    value={editDesc}
-                    onChange={(e) => setEditDesc(e.target.value)}
-                    rows={4}
-                    placeholder="أضف وصفاً تفصيلياً لهذه المهمة..."
-                    autoFocus
-                    className="w-full p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 leading-relaxed"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={saveDesc}
-                      className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors"
-                    >
-                      حفظ الوصف
-                    </button>
-                    <button
-                      onClick={() => {
-                        setEditDesc(card.description || '');
-                        setDescEditing(false);
-                      }}
-                      className="px-3 py-2 text-sm text-gray-400 hover:text-white transition-colors"
-                    >
-                      إلغاء
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  onClick={() => setDescEditing(true)}
-                  className={`min-h-[70px] p-4 rounded-xl text-sm leading-relaxed cursor-pointer transition-colors ${
-                    card.description
-                      ? 'bg-[#1C1C1C] text-gray-200 hover:bg-[#222222] border border-[#333333] whitespace-pre-wrap'
-                      : 'bg-[#1C1C1C]/60 text-gray-400 hover:bg-[#202020] hover:text-gray-300 border border-dashed border-[#444444]'
-                  }`}
-                >
-                  {card.description || 'انقر هنا لإضافة تفاصيل ووصف لهذه المهمة...'}
-                </div>
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {descEditing ? (
+                  <motion.div
+                    key="desc-editor"
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.18, ease: SMOOTH_EASE }}
+                    className="space-y-3"
+                  >
+                    <textarea
+                      value={editDesc}
+                      onChange={(e) => setEditDesc(e.target.value)}
+                      rows={4}
+                      placeholder="أضف وصفاً تفصيلياً لهذه المهمة..."
+                      autoFocus
+                      className="w-full p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 leading-relaxed"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={saveDesc}
+                        className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors"
+                      >
+                        حفظ الوصف
+                      </button>
+                      <button
+                        onClick={() => {
+                          setEditDesc(card.description || '');
+                          setDescEditing(false);
+                        }}
+                        className="px-3 py-2 text-sm text-gray-400 hover:text-white transition-colors"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="desc-preview"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.16 }}
+                    onClick={() => setDescEditing(true)}
+                    className={`min-h-[70px] p-4 rounded-xl text-sm leading-relaxed cursor-pointer transition-colors ${
+                      card.description
+                        ? 'bg-[#1C1C1C] text-gray-200 hover:bg-[#222222] border border-[#333333] whitespace-pre-wrap'
+                        : 'bg-[#1C1C1C]/60 text-gray-400 hover:bg-[#202020] hover:text-gray-300 border border-dashed border-[#444444]'
+                    }`}
+                  >
+                    {card.description || 'انقر هنا لإضافة تفاصيل ووصف لهذه المهمة...'}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </section>
 
             {/* ======================================================== */}
@@ -1454,50 +1576,69 @@ function TaskDetailsPage({
               </form>
 
               {/* Sub-cards list with Drag and Drop */}
-              {subCards.length === 0 ? (
-                <div className="text-center py-6 px-4 bg-[#1C1C1C]/60 rounded-xl border border-dashed border-[#444444] text-gray-400 text-xs sm:text-sm">
-                  لا توجد كروت فرعية بعد. أضف كارت فرعي لتقسيم هذه المهمة لخطوات أصغر!
-                </div>
-              ) : (
-                <DndContext
-                  sensors={subCardSensors}
-                  collisionDetection={closestCenter}
-                  onDragEnd={(event) => {
-                    const { active, over } = event;
-                    if (!over || active.id === over.id) return;
-                    const oldIndex = subCards.findIndex((s) => s.id === active.id);
-                    const newIndex = subCards.findIndex((s) => s.id === over.id);
-                    if (oldIndex !== -1 && newIndex !== -1) {
-                      onUpdateCard({ subCards: arrayMove(subCards, oldIndex, newIndex) });
-                    }
-                  }}
-                >
-                  <SortableContext
-                    items={subCards.map((s) => s.id)}
-                    strategy={verticalListSortingStrategy}
+              <AnimatePresence mode="wait" initial={false}>
+                {subCards.length === 0 ? (
+                  <motion.div
+                    key="subcards-empty"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.18 }}
+                    className="text-center py-6 px-4 bg-[#1C1C1C]/60 rounded-xl border border-dashed border-[#444444] text-gray-400 text-xs sm:text-sm"
                   >
-                    <div className="space-y-2.5">
-                      {subCards.map((sub) => (
-                        <SortableSubCardItem
-                          key={sub.id}
-                          sub={sub}
-                          onToggleComplete={() => {
-                            const updated = subCards.map((s) =>
-                              s.id === sub.id ? { ...s, completed: !s.completed } : s
-                            );
-                            onUpdateCard({ subCards: updated });
-                          }}
-                          onOpenCard={() => onOpenCard(sub.id)}
-                          onDeleteSubCard={() => {
-                            const updated = subCards.filter((s) => s.id !== sub.id);
-                            onUpdateCard({ subCards: updated });
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </SortableContext>
-                </DndContext>
-              )}
+                    لا توجد كروت فرعية بعد. أضف كارت فرعي لتقسيم هذه المهمة لخطوات أصغر!
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="subcards-list"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    <DndContext
+                      sensors={subCardSensors}
+                      collisionDetection={closestCenter}
+                      onDragEnd={(event) => {
+                        const { active, over } = event;
+                        if (!over || active.id === over.id) return;
+                        const oldIndex = subCards.findIndex((s) => s.id === active.id);
+                        const newIndex = subCards.findIndex((s) => s.id === over.id);
+                        if (oldIndex !== -1 && newIndex !== -1) {
+                          onUpdateCard({ subCards: arrayMove(subCards, oldIndex, newIndex) });
+                        }
+                      }}
+                    >
+                      <SortableContext
+                        items={subCards.map((s) => s.id)}
+                        strategy={verticalListSortingStrategy}
+                      >
+                        <div>
+                          <AnimatePresence initial={false}>
+                            {subCards.map((sub) => (
+                              <SortableSubCardItem
+                                key={sub.id}
+                                sub={sub}
+                                onToggleComplete={() => {
+                                  const updated = subCards.map((s) =>
+                                    s.id === sub.id ? { ...s, completed: !s.completed } : s
+                                  );
+                                  onUpdateCard({ subCards: updated });
+                                }}
+                                onOpenCard={() => onOpenCard(sub.id)}
+                                onDeleteSubCard={() => {
+                                  const updated = subCards.filter((s) => s.id !== sub.id);
+                                  onUpdateCard({ subCards: updated });
+                                }}
+                              />
+                            ))}
+                          </AnimatePresence>
+                        </div>
+                      </SortableContext>
+                    </DndContext>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </section>
 
             {/* Checklist Section */}
@@ -1529,35 +1670,49 @@ function TaskDetailsPage({
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                {checklist.map((item) => (
-                  <div
-                    key={item.id}
-                    className="group flex items-center gap-2.5 p-2 rounded-xl hover:bg-[#303030] transition-colors"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={item.done}
-                      onChange={() => toggleCheckItem(item.id)}
-                      className="w-4 h-4 accent-purple-600 cursor-pointer rounded flex-shrink-0"
-                    />
-                    <span
-                      onClick={() => toggleCheckItem(item.id)}
-                      className={`flex-1 text-sm cursor-pointer leading-relaxed ${
-                        item.done ? 'line-through text-gray-400' : 'text-gray-200'
-                      }`}
+              <div>
+                <AnimatePresence initial={false}>
+                  {checklist.map((item) => (
+                    <motion.div
+                      key={item.id}
+                      initial={{ opacity: 0, y: -8, height: 0, marginBottom: 0 }}
+                      animate={{ opacity: 1, y: 0, height: 'auto', marginBottom: 6 }}
+                      exit={{
+                        opacity: 0,
+                        x: -14,
+                        height: 0,
+                        marginBottom: 0,
+                        transition: { duration: 0.2, ease: SMOOTH_EASE },
+                      }}
+                      transition={{ duration: 0.24, ease: SMOOTH_EASE }}
+                      className="overflow-hidden"
                     >
-                      {item.text}
-                    </span>
-                    <button
-                      onClick={() => removeCheckItem(item.id)}
-                      className="opacity-0 group-hover:opacity-100 p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
-                      title="حذف"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+                      <div className="group flex items-center gap-2.5 p-2 rounded-xl hover:bg-[#303030] transition-colors">
+                        <input
+                          type="checkbox"
+                          checked={item.done}
+                          onChange={() => toggleCheckItem(item.id)}
+                          className="w-4 h-4 accent-purple-600 cursor-pointer rounded flex-shrink-0"
+                        />
+                        <span
+                          onClick={() => toggleCheckItem(item.id)}
+                          className={`flex-1 text-sm cursor-pointer leading-relaxed ${
+                            item.done ? 'line-through text-gray-400' : 'text-gray-200'
+                          }`}
+                        >
+                          {item.text}
+                        </span>
+                        <button
+                          onClick={() => removeCheckItem(item.id)}
+                          className="opacity-0 group-hover:opacity-100 p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
+                          title="حذف"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
               </div>
 
               {/* Add checklist item */}
@@ -1722,28 +1877,38 @@ function TaskDetailsPage({
                 <span>{showPresetCovers ? 'إخفاء الأغلفة الجاهزة' : 'اختر من الأغلفة الجاهزة'}</span>
               </button>
 
-              {showPresetCovers && (
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  {PRESET_COVERS.map((preset) => (
-                    <div
-                      key={preset.name}
-                      onClick={() => {
-                        onUpdateCard({ imageUrl: preset.url });
-                        setShowPresetCovers(false);
-                      }}
-                      className="group relative rounded-lg overflow-hidden border border-[#444444] hover:border-blue-500 cursor-pointer h-14 bg-black/40 transition-all hover:scale-105"
-                      title={preset.name}
-                    >
-                      <img
-                        src={preset.url}
-                        alt={preset.name}
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                      />
+              <AnimatePresence initial={false}>
+                {showPresetCovers && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+                    className="overflow-hidden"
+                  >
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      {PRESET_COVERS.map((preset) => (
+                        <div
+                          key={preset.name}
+                          onClick={() => {
+                            onUpdateCard({ imageUrl: preset.url });
+                            setShowPresetCovers(false);
+                          }}
+                          className="group relative rounded-lg overflow-hidden border border-[#444444] hover:border-blue-500 cursor-pointer h-14 bg-black/40 transition-all hover:scale-105"
+                          title={preset.name}
+                        >
+                          <img
+                            src={preset.url}
+                            alt={preset.name}
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                          />
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <button
                 type="button"
@@ -1754,24 +1919,34 @@ function TaskDetailsPage({
                 <span>أو لصق رابط صورة مباشر</span>
               </button>
 
-              {showImageUrlBox && (
-                <div className="space-y-2 pt-2 border-t border-[#383838]">
-                  <input
-                    value={imageUrlInput}
-                    onChange={(e) => setImageUrlInput(e.target.value)}
-                    placeholder="https://... رابط الصورة"
-                    dir="ltr"
-                    className="w-full p-2 bg-[#1C1C1C] border border-[#444444] rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                  />
-                  <button
-                    onClick={handleSaveImageUrl}
-                    disabled={!imageUrlInput.trim()}
-                    className="w-full py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors disabled:opacity-40"
+              <AnimatePresence initial={false}>
+                {showImageUrlBox && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                    className="overflow-hidden"
                   >
-                    تعيين الصورة
-                  </button>
-                </div>
-              )}
+                    <div className="space-y-2 pt-2 border-t border-[#383838]">
+                      <input
+                        value={imageUrlInput}
+                        onChange={(e) => setImageUrlInput(e.target.value)}
+                        placeholder="https://... رابط الصورة"
+                        dir="ltr"
+                        className="w-full p-2 bg-[#1C1C1C] border border-[#444444] rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                      />
+                      <button
+                        onClick={handleSaveImageUrl}
+                        disabled={!imageUrlInput.trim()}
+                        className="w-full py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors disabled:opacity-40"
+                      >
+                        تعيين الصورة
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <div className="text-[11px] text-gray-400 bg-[#1C1C1C] p-2.5 rounded-xl border border-[#333333] space-y-1">
                 <div className="flex items-center gap-1.5 text-emerald-400 font-medium">
@@ -1831,6 +2006,7 @@ function SortableCard({
   columnId,
   boards,
   currentBoardId,
+  isAnyDragActive,
 }: {
   card: Card;
   onDelete: (cardId: string, columnId: string) => void;
@@ -1841,6 +2017,7 @@ function SortableCard({
   columnId: string;
   boards: Board[];
   currentBoardId: string;
+  isAnyDragActive: boolean;
 }) {
   const [showMoveModal, setShowMoveModal] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -1918,323 +2095,375 @@ function SortableCard({
 
   return (
     <>
-      <div
-        ref={setNodeRef}
-        style={style}
-        className={`board-card p-3.5 mb-3 group relative cursor-pointer select-none transition-all ${
-          isFileDragOver ? 'ring-2 ring-blue-500 border-blue-400 bg-[#383838]' : ''
-        }`}
-        onClick={handleCardClick}
-        onPointerDownCapture={handleCardPointerDown}
-        onDragOver={(e) => {
-          if (e.dataTransfer.types.includes('Files')) {
-            e.preventDefault();
-            e.stopPropagation();
-            setIsFileDragOver(true);
+      <div ref={setNodeRef} style={style}>
+        <motion.div
+          initial={
+            isAnyDragActive
+              ? false
+              : { opacity: 0, y: -12, scale: 0.94, height: 0, marginBottom: 0 }
           }
-        }}
-        onDragLeave={() => setIsFileDragOver(false)}
-        onDrop={async (e) => {
-          if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-            const file = e.dataTransfer.files[0];
-            if (file.type.startsWith('image/')) {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsFileDragOver(false);
-              setIsUploadingImage(true);
-              try {
-                const url = await uploadImageWithFallback(file);
-                if (url) {
-                  onUpdateCard(card.id, columnId, { imageUrl: url });
+          animate={{ opacity: 1, y: 0, scale: 1, height: 'auto', marginBottom: 12 }}
+          exit={
+            isAnyDragActive
+              ? { opacity: 0, transition: { duration: 0 } }
+              : {
+                  opacity: 0,
+                  scale: 0.91,
+                  y: -6,
+                  height: 0,
+                  marginBottom: 0,
+                  transition: { duration: 0.24, ease: SMOOTH_EASE },
                 }
-              } finally {
-                setIsUploadingImage(false);
-              }
-            }
           }
-        }}
-        {...attributes}
-        {...listeners}
-      >
-        {/* Visual drop indicator on card */}
-        {isFileDragOver && (
-          <div className="absolute inset-0 z-30 bg-blue-600/30 backdrop-blur-xs border-2 border-dashed border-blue-400 rounded-xl flex items-center justify-center pointer-events-none">
-            <span className="text-xs font-bold text-white bg-[#222222]/95 px-3 py-1.5 rounded-lg flex items-center gap-1.5 border border-blue-500/40">
-              <ImagePlus className="w-3.5 h-3.5 text-blue-400 animate-pulse" />
-              أفلت لتعيين كغلاف
-            </span>
-          </div>
-        )}
-
-        {/* Cover Image */}
-        {card.imageUrl && (
-          <div className="relative mb-2.5 rounded-lg overflow-hidden bg-black/40">
-            <img
-              src={card.imageUrl}
-              alt={card.title}
-              className="w-full max-h-36 object-cover rounded-lg"
-              loading="lazy"
-            />
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onUpdateCard(card.id, columnId, { imageUrl: undefined });
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-1 left-1 p-1 bg-black/70 hover:bg-rose-600 rounded-full transition-colors text-white"
-              title="إزالة الصورة"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
-        )}
-
-        <div className="flex items-start gap-2">
-          <GripVertical className="w-4 h-4 text-gray-500 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
-
-          {/* Quick Checkbox */}
-          <input
-            type="checkbox"
-            checked={!!card.completed}
-            onChange={(e) => {
-              e.stopPropagation();
-              onUpdateCard(card.id, columnId, { completed: !card.completed });
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            className="mt-0.5 w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
-            title="تعيين كمكتمل"
-          />
-
-          <div className="flex-1 min-w-0">
-            {/* Main title - High contrast pure white */}
-            <p
-              className={`text-sm font-semibold leading-relaxed transition-colors ${
-                card.completed ? 'line-through text-gray-500' : 'text-white group-hover:text-blue-300'
-              }`}
-            >
-              {card.title}
-            </p>
-
-            {/* Badges / Metadata Strip */}
-            <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-              {card.priority && (
-                <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${PRIORITY_META[card.priority].dot}`} />
-                  {PRIORITY_META[card.priority].label}
-                </span>
-              )}
-
-              {card.dueDate && (() => {
-                const overdue =
-                  new Date(card.dueDate) < new Date(new Date().toDateString()) && !card.completed;
-                return (
-                  <span
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
-                      overdue
-                        ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                        : 'bg-[#262626] text-gray-300 border-[#444444]'
-                    }`}
-                  >
-                    <CalendarDays className="w-2.5 h-2.5" />
-                    {new Date(card.dueDate).toLocaleDateString('ar', {
-                      day: 'numeric',
-                      month: 'short',
-                    })}
-                  </span>
-                );
-              })()}
-
-              {card.checklist && card.checklist.length > 0 && (() => {
-                const done = card.checklist.filter((i) => i.done).length;
-                return (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-purple-300 bg-purple-500/20 border border-purple-500/40 px-1.5 py-0.5 rounded">
-                    <CheckSquare className="w-2.5 h-2.5" />
-                    {done}/{card.checklist.length}
-                  </span>
-                );
-              })()}
-
-              {/* Sub-cards badge with toggle */}
-              {subStats.total > 0 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsExpanded(!isExpanded);
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 text-[10px] font-medium text-blue-300 bg-blue-500/20 border border-blue-500/40 hover:bg-blue-500/30 px-1.5 py-0.5 rounded transition-colors"
-                  title="عرض الكروت الفرعية"
-                >
-                  <Layers className="w-2.5 h-2.5" />
-                  <span>
-                    {subStats.completed}/{subStats.total} كروت فرعية
-                  </span>
-                  {isExpanded ? (
-                    <ChevronDown className="w-2.5 h-2.5" />
-                  ) : (
-                    <ChevronLeft className="w-2.5 h-2.5 rtl:rotate-0" />
-                  )}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Quick Action Buttons on Hover */}
-          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-            <input
-              ref={cardFileInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleCardImageUpload}
-            />
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                cardFileInputRef.current?.click();
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              disabled={isUploadingImage}
-              className="p-1 hover:bg-[#444444] text-gray-300 hover:text-emerald-400 rounded-md transition-colors"
-              title="إرفاق صورة للمهمة"
-            >
-              {isUploadingImage ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
-              ) : (
-                <ImagePlus className="w-3.5 h-3.5" />
-              )}
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowQuickAddSub(!showQuickAddSub);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
-              title="إضافة كارت فرعي بالداخل"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowMoveModal(true);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
-              title="نقل إلى قائمة أو لوحة أخرى"
-            >
-              <Layers className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(card.id, columnId);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-md transition-colors"
-              title="حذف"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Quick Add Sub-Card Inline Box */}
-        {showQuickAddSub && (
-          <form
-            onSubmit={handleAddQuickSub}
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-            className="mt-2.5 pt-2 border-t border-[#444444] flex gap-1.5"
-          >
-            <input
-              value={quickSubTitle}
-              onChange={(e) => setQuickSubTitle(e.target.value)}
-              placeholder="اسم الكارت الفرعي..."
-              autoFocus
-              className="flex-1 p-1.5 bg-[#1C1C1C] border border-[#555555] rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-            />
-            <button
-              type="submit"
-              disabled={!quickSubTitle.trim()}
-              className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium"
-            >
-              إضافة
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowQuickAddSub(false)}
-              className="p-1 hover:bg-[#444444] text-gray-400 rounded-lg text-xs"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </form>
-        )}
-
-        {/* Expanded Nested Sub-Cards Tree inside Kanban Card */}
-        {isExpanded && subCards.length > 0 && (
+          transition={{ duration: 0.28, ease: SMOOTH_EASE }}
+          className="overflow-hidden pt-0.5 -mt-0.5"
+        >
           <div
-            className="mt-2.5 pt-2 border-t border-[#444444] space-y-1.5 pr-2 border-r-2 border-blue-500/40"
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
+            className={`board-card p-3.5 group relative cursor-pointer select-none ${
+              isFileDragOver ? 'ring-2 ring-blue-500 border-blue-400 bg-[#383838]' : ''
+            }`}
+            onClick={handleCardClick}
+            onPointerDownCapture={handleCardPointerDown}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('Files')) {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsFileDragOver(true);
+              }
+            }}
+            onDragLeave={() => setIsFileDragOver(false)}
+            onDrop={async (e) => {
+              if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                const file = e.dataTransfer.files[0];
+                if (file.type.startsWith('image/')) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsFileDragOver(false);
+                  setIsUploadingImage(true);
+                  try {
+                    const url = await uploadImageWithFallback(file);
+                    if (url) {
+                      onUpdateCard(card.id, columnId, { imageUrl: url });
+                    }
+                  } finally {
+                    setIsUploadingImage(false);
+                  }
+                }
+              }
+            }}
+            {...attributes}
+            {...listeners}
           >
-            {subCards.map((sub) => {
-              const subNestedCount = (sub.subCards || []).length;
-              return (
-                <div
-                  key={sub.id}
-                  onClick={() => onOpenDetails(sub.id)}
-                  className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-[#3D3D3D] cursor-pointer text-xs group/nested"
+            {/* Visual drop indicator on card */}
+            {isFileDragOver && (
+              <div className="absolute inset-0 z-30 bg-blue-600/30 backdrop-blur-xs border-2 border-dashed border-blue-400 rounded-xl flex items-center justify-center pointer-events-none">
+                <span className="text-xs font-bold text-white bg-[#222222]/95 px-3 py-1.5 rounded-lg flex items-center gap-1.5 border border-blue-500/40">
+                  <ImagePlus className="w-3.5 h-3.5 text-blue-400 animate-pulse" />
+                  أفلت لتعيين كغلاف
+                </span>
+              </div>
+            )}
+
+            {/* Cover Image */}
+            <AnimatePresence initial={false}>
+              {card.imageUrl && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+                  animate={{ opacity: 1, height: 'auto', marginBottom: 10 }}
+                  exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+                  transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+                  className="relative rounded-lg overflow-hidden bg-black/40"
                 >
-                  <input
-                    type="checkbox"
-                    checked={!!sub.completed}
-                    onChange={(e) => {
-                      e.stopPropagation();
-                      const updated = subCards.map((s) =>
-                        s.id === sub.id ? { ...s, completed: !s.completed } : s
-                      );
-                      onUpdateCard(card.id, columnId, { subCards: updated });
-                    }}
-                    className="w-3.5 h-3.5 accent-emerald-500 cursor-pointer rounded"
+                  <img
+                    src={card.imageUrl}
+                    alt={card.title}
+                    className="w-full max-h-36 object-cover rounded-lg"
+                    loading="lazy"
                   />
-                  <span
-                    className={`flex-1 truncate ${
-                      sub.completed ? 'line-through text-gray-400' : 'text-gray-100 font-medium'
-                    }`}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onUpdateCard(card.id, columnId, { imageUrl: undefined });
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="absolute top-1 left-1 p-1 bg-black/70 hover:bg-rose-600 rounded-full transition-colors text-white"
+                    title="إزالة الصورة"
                   >
-                    {sub.title}
-                  </span>
-                  {subNestedCount > 0 && (
-                    <span className="text-[10px] text-blue-300 bg-blue-500/20 px-1 rounded border border-blue-500/30">
-                      +{subNestedCount}
+                    <X className="w-3 h-3" />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <div className="flex items-start gap-2">
+              <GripVertical className="w-4 h-4 text-gray-500 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
+
+              {/* Quick Checkbox */}
+              <input
+                type="checkbox"
+                checked={!!card.completed}
+                onChange={(e) => {
+                  e.stopPropagation();
+                  onUpdateCard(card.id, columnId, { completed: !card.completed });
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="mt-0.5 w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
+                title="تعيين كمكتمل"
+              />
+
+              <div className="flex-1 min-w-0">
+                {/* Main title - High contrast pure white */}
+                <p
+                  className={`text-sm font-semibold leading-relaxed transition-colors ${
+                    card.completed ? 'line-through text-gray-500' : 'text-white group-hover:text-blue-300'
+                  }`}
+                >
+                  {card.title}
+                </p>
+
+                {/* Badges / Metadata Strip */}
+                <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                  {card.priority && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[card.priority].className}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${PRIORITY_META[card.priority].dot}`} />
+                      {PRIORITY_META[card.priority].label}
                     </span>
                   )}
-                  <ChevronLeft className="w-3 h-3 text-gray-400 group-hover/nested:text-blue-300 transition-colors" />
+
+                  {card.dueDate && (() => {
+                    const overdue =
+                      new Date(card.dueDate) < new Date(new Date().toDateString()) && !card.completed;
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                          overdue
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                            : 'bg-[#262626] text-gray-300 border-[#444444]'
+                        }`}
+                      >
+                        <CalendarDays className="w-2.5 h-2.5" />
+                        {new Date(card.dueDate).toLocaleDateString('ar', {
+                          day: 'numeric',
+                          month: 'short',
+                        })}
+                      </span>
+                    );
+                  })()}
+
+                  {card.checklist && card.checklist.length > 0 && (() => {
+                    const done = card.checklist.filter((i) => i.done).length;
+                    return (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-purple-300 bg-purple-500/20 border border-purple-500/40 px-1.5 py-0.5 rounded">
+                        <CheckSquare className="w-2.5 h-2.5" />
+                        {done}/{card.checklist.length}
+                      </span>
+                    );
+                  })()}
+
+                  {/* Sub-cards badge with toggle */}
+                  {subStats.total > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsExpanded(!isExpanded);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 text-[10px] font-medium text-blue-300 bg-blue-500/20 border border-blue-500/40 hover:bg-blue-500/30 px-1.5 py-0.5 rounded transition-colors"
+                      title="عرض الكروت الفرعية"
+                    >
+                      <Layers className="w-2.5 h-2.5" />
+                      <span>
+                        {subStats.completed}/{subStats.total} كروت فرعية
+                      </span>
+                      {isExpanded ? (
+                        <ChevronDown className="w-2.5 h-2.5" />
+                      ) : (
+                        <ChevronLeft className="w-2.5 h-2.5 rtl:rotate-0" />
+                      )}
+                    </button>
+                  )}
                 </div>
-              );
-            })}
+              </div>
+
+              {/* Quick Action Buttons on Hover */}
+              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                <input
+                  ref={cardFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleCardImageUpload}
+                />
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    cardFileInputRef.current?.click();
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  disabled={isUploadingImage}
+                  className="p-1 hover:bg-[#444444] text-gray-300 hover:text-emerald-400 rounded-md transition-colors"
+                  title="إرفاق صورة للمهمة"
+                >
+                  {isUploadingImage ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
+                  ) : (
+                    <ImagePlus className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowQuickAddSub(!showQuickAddSub);
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
+                  title="إضافة كارت فرعي بالداخل"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowMoveModal(true);
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="p-1 hover:bg-[#444444] text-gray-300 hover:text-white rounded-md transition-colors"
+                  title="نقل إلى قائمة أو لوحة أخرى"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete(card.id, columnId);
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-md transition-colors"
+                  title="حذف"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Add Sub-Card Inline Box */}
+            <AnimatePresence initial={false}>
+              {showQuickAddSub && (
+                <motion.form
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                  onSubmit={handleAddQuickSub}
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="overflow-hidden"
+                >
+                  <div className="mt-2.5 pt-2 border-t border-[#444444] flex gap-1.5">
+                    <input
+                      value={quickSubTitle}
+                      onChange={(e) => setQuickSubTitle(e.target.value)}
+                      placeholder="اسم الكارت الفرعي..."
+                      autoFocus
+                      className="flex-1 p-1.5 bg-[#1C1C1C] border border-[#555555] rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!quickSubTitle.trim()}
+                      className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium"
+                    >
+                      إضافة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickAddSub(false)}
+                      className="p-1 hover:bg-[#444444] text-gray-400 rounded-lg text-xs"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+
+            {/* Expanded Nested Sub-Cards Tree inside Kanban Card */}
+            <AnimatePresence initial={false}>
+              {isExpanded && subCards.length > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+                  className="overflow-hidden"
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <div className="mt-2.5 pt-2 border-t border-[#444444] space-y-1.5 pr-2 border-r-2 border-blue-500/40">
+                    <AnimatePresence initial={false}>
+                      {subCards.map((sub) => {
+                        const subNestedCount = (sub.subCards || []).length;
+                        return (
+                          <motion.div
+                            key={sub.id}
+                            initial={{ opacity: 0, x: 8 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -8, height: 0 }}
+                            transition={{ duration: 0.18, ease: SMOOTH_EASE }}
+                            onClick={() => onOpenDetails(sub.id)}
+                            className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-[#3D3D3D] cursor-pointer text-xs group/nested"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={!!sub.completed}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                const updated = subCards.map((s) =>
+                                  s.id === sub.id ? { ...s, completed: !s.completed } : s
+                                );
+                                onUpdateCard(card.id, columnId, { subCards: updated });
+                              }}
+                              className="w-3.5 h-3.5 accent-emerald-500 cursor-pointer rounded"
+                            />
+                            <span
+                              className={`flex-1 truncate ${
+                                sub.completed ? 'line-through text-gray-400' : 'text-gray-100 font-medium'
+                              }`}
+                            >
+                              {sub.title}
+                            </span>
+                            {subNestedCount > 0 && (
+                              <span className="text-[10px] text-blue-300 bg-blue-500/20 px-1 rounded border border-blue-500/30">
+                                +{subNestedCount}
+                              </span>
+                            )}
+                            <ChevronLeft className="w-3 h-3 text-gray-400 group-hover/nested:text-blue-300 transition-colors" />
+                          </motion.div>
+                        );
+                      })}
+                    </AnimatePresence>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
-        )}
+        </motion.div>
       </div>
 
-      {showMoveModal && (
-        <MoveCardModal
-          card={card}
-          boards={boards}
-          currentBoardId={currentBoardId}
-          currentColumnId={columnId}
-          onMove={(targetBoardId, targetColumnId) => {
-            onMove(card.id, columnId, targetBoardId, targetColumnId);
-            setShowMoveModal(false);
-          }}
-          onClose={() => setShowMoveModal(false)}
-        />
-      )}
+      <MoveCardModal
+        isOpen={showMoveModal}
+        card={card}
+        boards={boards}
+        currentBoardId={currentBoardId}
+        currentColumnId={columnId}
+        onMove={(targetBoardId, targetColumnId) => {
+          onMove(card.id, columnId, targetBoardId, targetColumnId);
+          setShowMoveModal(false);
+        }}
+        onClose={() => setShowMoveModal(false)}
+      />
     </>
   );
 }
@@ -2310,6 +2539,7 @@ function DroppableColumn({
   onAddSubCard,
   boards,
   currentBoardId,
+  isAnyDragActive,
 }: {
   column: Column;
   onAddCard: (columnId: string, title: string) => void;
@@ -2322,6 +2552,7 @@ function DroppableColumn({
   onAddSubCard: (parentId: string, title: string) => void;
   boards: Board[];
   currentBoardId: string;
+  isAnyDragActive: boolean;
 }) {
   const [isAdding, setIsAdding] = useState(false);
   const [newCardTitle, setNewCardTitle] = useState('');
@@ -2388,147 +2619,190 @@ function DroppableColumn({
   };
 
   return (
-    <div
-      ref={setColumnNodeRef}
-      style={columnStyle}
-      className="column-container group/col"
-    >
-      {/* Column Header (Drag Handle) */}
-      <div
-        {...colAttributes}
-        {...colListeners}
-        className="p-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[#363636] cursor-grab active:cursor-grabbing select-none"
+    <div ref={setColumnNodeRef} style={columnStyle} className="shrink-0">
+      <motion.div
+        initial={isAnyDragActive ? false : { opacity: 0, scale: 0.95, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={
+          isAnyDragActive
+            ? { opacity: 0, transition: { duration: 0 } }
+            : {
+                opacity: 0,
+                scale: 0.92,
+                width: 0,
+                minWidth: 0,
+                borderWidth: 0,
+                overflow: 'hidden',
+                transition: { duration: 0.24, ease: SMOOTH_EASE },
+              }
+        }
+        transition={{ duration: 0.26, ease: SMOOTH_EASE }}
+        className="column-container group/col"
       >
-        <div className="flex items-center gap-1.5 flex-1 min-w-0">
-          <GripVertical className="w-4 h-4 text-gray-500 group-hover/col:text-gray-300 transition-colors flex-shrink-0" />
-          {isEditingTitle ? (
-            <input
-              ref={columnTitleInputRef}
-              value={editColumnTitle}
-              onChange={(e) => setEditColumnTitle(e.target.value)}
-              onBlur={handleSaveColumnTitle}
-              onPointerDown={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSaveColumnTitle();
-                if (e.key === 'Escape') {
-                  setEditColumnTitle(column.title);
-                  setIsEditingTitle(false);
-                }
-              }}
-              className="flex-1 min-w-0 bg-[#1C1C1C] text-white px-2 py-1 rounded-lg text-sm font-bold border border-blue-500 focus:outline-none"
-            />
-          ) : (
-            <h3
-              onClick={() => setIsEditingTitle(true)}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="font-bold text-sm text-white cursor-pointer hover:text-blue-300 px-1 -mx-1 rounded transition-colors truncate"
-              title="انقر لتعديل اسم القائمة"
-            >
-              {column.title}
-            </h3>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 flex-shrink-0">
-          <span className="text-xs text-gray-300 bg-[#333333] border border-[#444444] px-2.5 py-0.5 rounded-full font-mono font-medium">
-            {column.cards.length}
-          </span>
-          <button
-            type="button"
-            onClick={() => onDeleteColumn(column.id)}
-            onPointerDown={(e) => e.stopPropagation()}
-            className="opacity-0 group-hover/col:opacity-100 p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
-            title="حذف القائمة"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Cards container */}
-      <div
-        ref={setDropNodeRef}
-        className={`flex-1 overflow-y-auto px-3 pb-2 pt-2.5 scrollbar-thin transition-colors min-h-[60px] ${
-          isOver ? 'bg-blue-500/10 rounded-xl' : ''
-        }`}
-      >
-        <SortableContext
-          items={column.cards.map((c) => c.id)}
-          strategy={verticalListSortingStrategy}
+        {/* Column Header (Drag Handle) */}
+        <div
+          {...colAttributes}
+          {...colListeners}
+          className="p-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[#363636] cursor-grab active:cursor-grabbing select-none"
         >
-          {column.cards.map((card) => (
-            <SortableCard
-              key={card.id}
-              card={card}
-              columnId={column.id}
-              onDelete={onDeleteCard}
-              onMove={onMoveCard}
-              onUpdateCard={onUpdateCard}
-              onOpenDetails={onOpenCardDetails}
-              onAddSubCard={onAddSubCard}
-              boards={boards}
-              currentBoardId={currentBoardId}
-            />
-          ))}
-        </SortableContext>
-
-        {column.cards.length === 0 && (
-          <div className="text-center py-6 px-3 text-xs text-gray-500 border border-dashed border-[#383838] rounded-xl">
-            لا توجد مهام في هذه القائمة
-          </div>
-        )}
-      </div>
-
-      {/* Add Card Footer */}
-      <div className="p-3 pt-1 border-t border-[#333333]">
-        {isAdding ? (
-          <div className="space-y-2">
-            <textarea
-              ref={inputRef}
-              value={newCardTitle}
-              onChange={(e) => setNewCardTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleAddCard();
-                }
-                if (e.key === 'Escape') {
-                  setIsAdding(false);
-                  setNewCardTitle('');
-                }
-              }}
-              placeholder="أدخل عنوان المهمة..."
-              rows={2}
-              className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 leading-relaxed resize-none"
-            />
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleAddCard}
-                className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors"
-              >
-                إضافة المهمة
-              </button>
-              <button
-                onClick={() => {
-                  setIsAdding(false);
-                  setNewCardTitle('');
+          <div className="flex items-center gap-1.5 flex-1 min-w-0">
+            <GripVertical className="w-4 h-4 text-gray-500 group-hover/col:text-gray-300 transition-colors flex-shrink-0" />
+            {isEditingTitle ? (
+              <input
+                ref={columnTitleInputRef}
+                value={editColumnTitle}
+                onChange={(e) => setEditColumnTitle(e.target.value)}
+                onBlur={handleSaveColumnTitle}
+                onPointerDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSaveColumnTitle();
+                  if (e.key === 'Escape') {
+                    setEditColumnTitle(column.title);
+                    setIsEditingTitle(false);
+                  }
                 }}
-                className="p-1.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
+                className="flex-1 min-w-0 bg-[#1C1C1C] text-white px-2 py-1 rounded-lg text-sm font-bold border border-blue-500 focus:outline-none"
+              />
+            ) : (
+              <h3
+                onClick={() => setIsEditingTitle(true)}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="font-bold text-sm text-white cursor-pointer hover:text-blue-300 px-1 -mx-1 rounded transition-colors truncate"
+                title="انقر لتعديل اسم القائمة"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+                {column.title}
+              </h3>
+            )}
           </div>
-        ) : (
-          <button
-            onClick={() => setIsAdding(true)}
-            className="w-full flex items-center gap-2 p-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-[#333333] rounded-xl transition-colors"
+
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <span className="text-xs text-gray-300 bg-[#333333] border border-[#444444] px-2.5 py-0.5 rounded-full font-mono font-medium">
+              {column.cards.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => onDeleteColumn(column.id)}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="opacity-0 group-hover/col:opacity-100 p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
+              title="حذف القائمة"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Cards container */}
+        <div
+          ref={setDropNodeRef}
+          className={`flex-1 overflow-y-auto px-3 pb-2 pt-2.5 scrollbar-thin transition-colors min-h-[60px] ${
+            isOver ? 'bg-blue-500/10 rounded-xl' : ''
+          }`}
+        >
+          <SortableContext
+            items={column.cards.map((c) => c.id)}
+            strategy={verticalListSortingStrategy}
           >
-            <Plus className="w-4 h-4 text-blue-400" />
-            <span>إضافة مهمة جديدة</span>
-          </button>
-        )}
-      </div>
+            <AnimatePresence initial={false}>
+              {column.cards.map((card) => (
+                <SortableCard
+                  key={card.id}
+                  card={card}
+                  columnId={column.id}
+                  onDelete={onDeleteCard}
+                  onMove={onMoveCard}
+                  onUpdateCard={onUpdateCard}
+                  onOpenDetails={onOpenCardDetails}
+                  onAddSubCard={onAddSubCard}
+                  boards={boards}
+                  currentBoardId={currentBoardId}
+                  isAnyDragActive={isAnyDragActive}
+                />
+              ))}
+            </AnimatePresence>
+          </SortableContext>
+
+          <AnimatePresence initial={false}>
+            {column.cards.length === 0 && (
+              <motion.div
+                initial={isAnyDragActive ? false : { opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={isAnyDragActive ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                className="text-center py-6 px-3 text-xs text-gray-500 border border-dashed border-[#383838] rounded-xl"
+              >
+                لا توجد مهام في هذه القائمة
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Add Card Footer */}
+        <div className="p-3 pt-1 border-t border-[#333333]">
+          <AnimatePresence mode="wait" initial={false}>
+            {isAdding ? (
+              <motion.div
+                key="add-card-form"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                className="overflow-hidden"
+              >
+                <div className="space-y-2 pt-1">
+                  <textarea
+                    ref={inputRef}
+                    value={newCardTitle}
+                    onChange={(e) => setNewCardTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleAddCard();
+                      }
+                      if (e.key === 'Escape') {
+                        setIsAdding(false);
+                        setNewCardTitle('');
+                      }
+                    }}
+                    placeholder="أدخل عنوان المهمة..."
+                    rows={2}
+                    className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 leading-relaxed resize-none"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleAddCard}
+                      className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors"
+                    >
+                      إضافة المهمة
+                    </button>
+                    <button
+                      onClick={() => {
+                        setIsAdding(false);
+                        setNewCardTitle('');
+                      }}
+                      className="p-1.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.button
+                key="add-card-btn"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14 }}
+                onClick={() => setIsAdding(true)}
+                className="w-full flex items-center gap-2 p-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-[#333333] rounded-xl transition-colors"
+              >
+                <Plus className="w-4 h-4 text-blue-400" />
+                <span>إضافة مهمة جديدة</span>
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </div>
+      </motion.div>
     </div>
   );
 }
@@ -2934,75 +3208,96 @@ function BoardView({
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
+          onDragCancel={() => {
+            setActiveCard(null);
+            setActiveColumn(null);
+          }}
         >
           <div className="flex gap-4 h-full items-start">
             <SortableContext
               items={board.columns.map((c) => c.id)}
               strategy={horizontalListSortingStrategy}
             >
-              {board.columns.map((column) => (
-                <DroppableColumn
-                  key={column.id}
-                  column={column}
-                  onAddCard={handleAddCard}
-                  onDeleteCard={handleDeleteCard}
-                  onMoveCard={handleMoveCard}
-                  onUpdateCard={handleUpdateCard}
-                  onUpdateColumn={handleUpdateColumn}
-                  onDeleteColumn={handleDeleteColumn}
-                  onOpenCardDetails={onOpenCardPage}
-                  onAddSubCard={handleAddSubCard}
-                  boards={boards}
-                  currentBoardId={board.id}
-                />
-              ))}
+              <AnimatePresence initial={false}>
+                {board.columns.map((column) => (
+                  <DroppableColumn
+                    key={column.id}
+                    column={column}
+                    onAddCard={handleAddCard}
+                    onDeleteCard={handleDeleteCard}
+                    onMoveCard={handleMoveCard}
+                    onUpdateCard={handleUpdateCard}
+                    onUpdateColumn={handleUpdateColumn}
+                    onDeleteColumn={handleDeleteColumn}
+                    onOpenCardDetails={onOpenCardPage}
+                    onAddSubCard={handleAddSubCard}
+                    boards={boards}
+                    currentBoardId={board.id}
+                    isAnyDragActive={Boolean(activeCard || activeColumn)}
+                  />
+                ))}
+              </AnimatePresence>
             </SortableContext>
 
             {/* Add Column Box */}
             <div className="min-w-[290px] max-w-[290px]">
-              {isAddingColumn ? (
-                <div className="bg-[#262626] border border-[#383838] rounded-2xl p-3.5 space-y-2.5">
-                  <input
-                    value={newColumnTitle}
-                    onChange={(e) => setNewColumnTitle(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleAddColumn();
-                      if (e.key === 'Escape') {
-                        setIsAddingColumn(false);
-                        setNewColumnTitle('');
-                      }
-                    }}
-                    placeholder="أدخل عنوان القائمة..."
-                    className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                    autoFocus
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleAddColumn}
-                      className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-medium transition-colors"
-                    >
-                      إضافة قائمة
-                    </button>
-                    <button
-                      onClick={() => {
-                        setIsAddingColumn(false);
-                        setNewColumnTitle('');
+              <AnimatePresence mode="wait" initial={false}>
+                {isAddingColumn ? (
+                  <motion.div
+                    key="add-col-form"
+                    initial={{ opacity: 0, scale: 0.96, y: -6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                    transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                    className="bg-[#262626] border border-[#383838] rounded-2xl p-3.5 space-y-2.5"
+                  >
+                    <input
+                      value={newColumnTitle}
+                      onChange={(e) => setNewColumnTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleAddColumn();
+                        if (e.key === 'Escape') {
+                          setIsAddingColumn(false);
+                          setNewColumnTitle('');
+                        }
                       }}
-                      className="p-2 hover:bg-[#333333] text-gray-400 hover:text-white rounded-xl transition-colors"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  onClick={() => setIsAddingColumn(true)}
-                  className="w-full flex items-center justify-center gap-2 p-3.5 bg-[#262626] hover:bg-[#2C2C2C] border border-dashed border-[#444444] hover:border-blue-500/60 text-gray-200 hover:text-white rounded-2xl transition-all"
-                >
-                  <Plus className="w-4 h-4 text-blue-400" />
-                  <span className="font-medium text-sm">إضافة قائمة جديدة</span>
-                </button>
-              )}
+                      placeholder="أدخل عنوان القائمة..."
+                      className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                      autoFocus
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={handleAddColumn}
+                        className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-xs font-medium transition-colors"
+                      >
+                        إضافة قائمة
+                      </button>
+                      <button
+                        onClick={() => {
+                          setIsAddingColumn(false);
+                          setNewColumnTitle('');
+                        }}
+                        className="p-2 hover:bg-[#333333] text-gray-400 hover:text-white rounded-xl transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.button
+                    key="add-col-btn"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    onClick={() => setIsAddingColumn(true)}
+                    className="w-full flex items-center justify-center gap-2 p-3.5 bg-[#262626] hover:bg-[#2C2C2C] border border-dashed border-[#444444] hover:border-blue-500/60 text-gray-200 hover:text-white rounded-2xl transition-all"
+                  >
+                    <Plus className="w-4 h-4 text-blue-400" />
+                    <span className="font-medium text-sm">إضافة قائمة جديدة</span>
+                  </motion.button>
+                )}
+              </AnimatePresence>
             </div>
           </div>
 
@@ -3016,9 +3311,10 @@ function BoardView({
         </DndContext>
       </div>
 
-      {showImgbbSettings && (
-        <ImgbbSettingsModal onClose={() => setShowImgbbSettings(false)} />
-      )}
+      <ImgbbSettingsModal
+        isOpen={showImgbbSettings}
+        onClose={() => setShowImgbbSettings(false)}
+      />
 
       <BoardSwitcherModal
         isOpen={showBoardSwitcher}
@@ -3091,101 +3387,127 @@ function HomeScreen({
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
         {/* Create Board Inline */}
-        {isCreating && (
-          <div className="mb-8 bg-[#262626] rounded-2xl p-4 sm:p-5 border border-[#383838]">
-            <div className="flex items-center gap-3">
-              <input
-                ref={inputRef}
-                value={newBoardTitle}
-                onChange={(e) => setNewBoardTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleCreate();
-                  if (e.key === 'Escape') {
-                    setIsCreating(false);
-                    setNewBoardTitle('');
-                  }
-                }}
-                placeholder="أدخل اسم لوحة العمل الجديدة..."
-                className="flex-1 p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-              />
-              <button
-                onClick={handleCreate}
-                disabled={!newBoardTitle.trim()}
-                className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-3 rounded-xl text-sm font-medium transition-colors disabled:opacity-40"
-              >
-                إنشاء
-              </button>
-              <button
-                onClick={() => {
-                  setIsCreating(false);
-                  setNewBoardTitle('');
-                }}
-                className="p-2.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {isCreating && (
+            <motion.div
+              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+              animate={{ opacity: 1, height: 'auto', marginBottom: 32 }}
+              exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+              transition={{ duration: 0.24, ease: SMOOTH_EASE }}
+              className="overflow-hidden"
+            >
+              <div className="bg-[#262626] rounded-2xl p-4 sm:p-5 border border-[#383838]">
+                <div className="flex items-center gap-3">
+                  <input
+                    ref={inputRef}
+                    value={newBoardTitle}
+                    onChange={(e) => setNewBoardTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleCreate();
+                      if (e.key === 'Escape') {
+                        setIsCreating(false);
+                        setNewBoardTitle('');
+                      }
+                    }}
+                    placeholder="أدخل اسم لوحة العمل الجديدة..."
+                    className="flex-1 p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    onClick={handleCreate}
+                    disabled={!newBoardTitle.trim()}
+                    className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-3 rounded-xl text-sm font-medium transition-colors disabled:opacity-40"
+                  >
+                    إنشاء
+                  </button>
+                  <button
+                    onClick={() => {
+                      setIsCreating(false);
+                      setNewBoardTitle('');
+                    }}
+                    className="p-2.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Boards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {boards.map((b) => {
-            const totalCards = b.columns.reduce((acc, col) => acc + col.cards.length, 0);
-            return (
-              <div
-                key={b.id}
-                onClick={() => onSelectBoard(b.id)}
-                className="group relative bg-[#262626] hover:bg-[#2C2C2C] border border-[#383838] hover:border-blue-500/50 rounded-2xl p-5 cursor-pointer transition-all duration-200 hover:-translate-y-1"
-              >
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteBoard(b.id);
-                  }}
-                  className="absolute top-3 left-3 opacity-0 group-hover:opacity-100 p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
-                  title="حذف اللوحة"
+          <AnimatePresence initial={false}>
+            {boards.map((b) => {
+              const totalCards = b.columns.reduce((acc, col) => acc + col.cards.length, 0);
+              return (
+                <motion.div
+                  layout
+                  key={b.id}
+                  initial={{ opacity: 0, scale: 0.93, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.9, y: 8 }}
+                  transition={{ duration: 0.24, ease: SMOOTH_EASE }}
+                  whileHover={{ y: -4 }}
+                  onClick={() => onSelectBoard(b.id)}
+                  className="group relative bg-[#262626] hover:bg-[#2C2C2C] border border-[#383838] hover:border-blue-500/50 rounded-2xl p-5 cursor-pointer transition-colors duration-200"
                 >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteBoard(b.id);
+                    }}
+                    className="absolute top-3 left-3 opacity-0 group-hover:opacity-100 p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
+                    title="حذف اللوحة"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
 
-                <div className="flex items-center gap-2.5 mb-4">
-                  <div className="w-3 h-3 rounded-full bg-blue-500" />
-                  <h3 className="text-lg font-bold text-white group-hover:text-blue-300 transition-colors truncate">
-                    {b.title}
-                  </h3>
-                </div>
+                  <div className="flex items-center gap-2.5 mb-4">
+                    <div className="w-3 h-3 rounded-full bg-blue-500" />
+                    <h3 className="text-lg font-bold text-white group-hover:text-blue-300 transition-colors truncate">
+                      {b.title}
+                    </h3>
+                  </div>
 
-                <div className="flex items-center gap-4 text-xs text-gray-400 border-t border-[#333333] pt-3">
-                  <span className="flex items-center gap-1.5 text-gray-300">
-                    <Layers className="w-3.5 h-3.5 text-blue-400" />
-                    {b.columns.length} قوائم
-                  </span>
-                  <span>·</span>
-                  <span className="flex items-center gap-1.5 text-gray-300">
-                    <CheckSquare className="w-3.5 h-3.5 text-purple-400" />
-                    {totalCards} مهام رئيسية
-                  </span>
-                </div>
-              </div>
-            );
-          })}
+                  <div className="flex items-center gap-4 text-xs text-gray-400 border-t border-[#333333] pt-3">
+                    <span className="flex items-center gap-1.5 text-gray-300">
+                      <Layers className="w-3.5 h-3.5 text-blue-400" />
+                      {b.columns.length} قوائم
+                    </span>
+                    <span>·</span>
+                    <span className="flex items-center gap-1.5 text-gray-300">
+                      <CheckSquare className="w-3.5 h-3.5 text-purple-400" />
+                      {totalCards} مهام رئيسية
+                    </span>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
         </div>
 
-        {boards.length === 0 && !isCreating && (
-          <div className="text-center py-16 bg-[#262626]/60 border border-dashed border-[#444444] rounded-2xl">
-            <BoardIcon className="w-12 h-12 text-gray-500 mx-auto mb-3" />
-            <h3 className="text-lg font-bold text-white mb-1">لا توجد لوحات عمل بعد</h3>
-            <p className="text-sm text-gray-400 mb-4">أنشئ لوحة جديدة لبدء تنظيم مهامك</p>
-            <button
-              onClick={() => setIsCreating(true)}
-              className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
+        <AnimatePresence>
+          {boards.length === 0 && !isCreating && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.24, ease: SMOOTH_EASE }}
+              className="text-center py-16 bg-[#262626]/60 border border-dashed border-[#444444] rounded-2xl"
             >
-              <Plus className="w-4 h-4" />
-              <span>إنشاء لوحة أولى</span>
-            </button>
-          </div>
-        )}
+              <BoardIcon className="w-12 h-12 text-gray-500 mx-auto mb-3" />
+              <h3 className="text-lg font-bold text-white mb-1">لا توجد لوحات عمل بعد</h3>
+              <p className="text-sm text-gray-400 mb-4">أنشئ لوحة جديدة لبدء تنظيم مهامك</p>
+              <button
+                onClick={() => setIsCreating(true)}
+                className="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition-colors inline-flex items-center gap-2"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إنشاء لوحة أولى</span>
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
     </div>
   );
@@ -3369,10 +3691,31 @@ export default function App() {
     );
   };
 
+  const activeTaskLoc =
+    activeBoard && activeCardPath.length > 0
+      ? findCardInBoard(activeBoard, activeCardPath[activeCardPath.length - 1])
+      : null;
+
+  const viewKey = activeTaskLoc
+    ? `task-${activeTaskLoc.card.id}`
+    : activeBoard
+    ? `board-${activeBoard.id}`
+    : 'home';
+
   return (
     <>
       <div className="fixed inset-0 -z-10 pointer-events-none uiverse-dot-pattern-bg" />
-      {renderContent()}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={viewKey}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+        >
+          {renderContent()}
+        </motion.div>
+      </AnimatePresence>
     </>
   );
 }
