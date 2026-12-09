@@ -27,14 +27,112 @@ import {
   Home,
   Layers,
   CalendarDays,
+  ImagePlus,
+  Loader2,
+  KeyRound,
 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
+
+// ---- ImgBB image upload helpers ----
+const IMGBB_API_KEY_STORAGE = 'imgbb-api-key';
+
+const getImgbbApiKey = (): string => {
+  const envKey = (import.meta as any).env?.VITE_IMGBB_API_KEY || '';
+  return envKey || localStorage.getItem(IMGBB_API_KEY_STORAGE) || '';
+};
+
+const setStoredImgbbApiKey = (key: string) => {
+  if (key.trim()) {
+    localStorage.setItem(IMGBB_API_KEY_STORAGE, key.trim());
+  } else {
+    localStorage.removeItem(IMGBB_API_KEY_STORAGE);
+  }
+};
+
+async function uploadImageToImgbb(file: File, apiKey: string): Promise<string> {
+  const formData = new FormData();
+  formData.append('image', file);
+  formData.append('key', apiKey);
+
+  const res = await fetch('https://api.imgbb.com/1/upload', {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!res.ok) {
+    throw new Error(`IMG_BB_ERROR_${res.status}`);
+  }
+
+  const json = await res.json();
+  if (!json?.success || !json?.data?.url) {
+    throw new Error(json?.error?.message || 'IMG_BB_INVALID_RESPONSE');
+  }
+  return json.data.url as string;
+}
+
+// Settings modal for configuring the ImgBB API key
+function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
+  const [key, setKey] = useState(getImgbbApiKey());
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={onClose}>
+      <div className="bg-white rounded-xl p-6 w-96 max-w-[90vw] shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
+            <KeyRound className="w-5 h-5 text-blue-600" />
+            إعداد ImgBB
+          </h3>
+          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
+            <X className="w-5 h-5 text-gray-500" />
+          </button>
+        </div>
+        <p className="text-sm text-gray-600 mb-3 leading-relaxed">
+          أدخل مفتاح API الخاص بك من خدمة ImgBB لرفع صور المهام.
+          يمكنك الحصول على مفتاح مجاني من{' '}
+          <a
+            href="https://api.imgbb.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-600 underline"
+          >
+            api.imgbb.com
+          </a>
+        </p>
+        <input
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          placeholder="ImgBB API Key"
+          dir="ltr"
+          className="w-full p-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-500 font-mono"
+        />
+        <div className="flex gap-2 mt-5">
+          <button
+            onClick={() => {
+              setStoredImgbbApiKey(key);
+              onClose();
+            }}
+            className="flex-1 bg-blue-600 text-white py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors"
+          >
+            حفظ
+          </button>
+          <button
+            onClick={onClose}
+            className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors"
+          >
+            إلغاء
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // Types
 interface Card {
   id: string;
   title: string;
   description?: string;
+  imageUrl?: string;
   createdAt: string;
 }
 
@@ -189,6 +287,7 @@ function SortableCard({
   card,
   onDelete,
   onMove,
+  onUpdateCard,
   columnId,
   boards,
   currentBoardId,
@@ -196,11 +295,15 @@ function SortableCard({
   card: Card;
   onDelete: (cardId: string, columnId: string) => void;
   onMove: (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => void;
+  onUpdateCard: (cardId: string, columnId: string, updates: Partial<Card>) => void;
   columnId: string;
   boards: Board[];
   currentBoardId: string;
 }) {
   const [showMoveModal, setShowMoveModal] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   
   const {
     attributes,
@@ -220,6 +323,37 @@ function SortableCard({
     opacity: isDragging ? 0.5 : 1,
   };
 
+  const handleImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setUploadError('الملف المختار ليس صورة');
+      setTimeout(() => setUploadError(null), 3000);
+      return;
+    }
+
+    const apiKey = getImgbbApiKey();
+    if (!apiKey) {
+      setUploadError('أدخل مفتاح ImgBB API أولاً من زر الإعدادات');
+      setTimeout(() => setUploadError(null), 4000);
+      return;
+    }
+
+    setIsUploading(true);
+    setUploadError(null);
+    try {
+      const url = await uploadImageToImgbb(file, apiKey);
+      onUpdateCard(card.id, columnId, { imageUrl: url });
+    } catch {
+      setUploadError('فشل رفع الصورة، تأكد من صحة المفتاح وحاول مرة أخرى');
+      setTimeout(() => setUploadError(null), 4000);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   return (
     <>
       <div
@@ -229,10 +363,54 @@ function SortableCard({
         {...attributes}
         {...listeners}
       >
+        {card.imageUrl && (
+          <div className="relative mb-2 rounded-lg overflow-hidden bg-gray-100">
+            <img
+              src={card.imageUrl}
+              alt={card.title}
+              className="w-full max-h-40 object-cover rounded-lg"
+              loading="lazy"
+            />
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onUpdateCard(card.id, columnId, { imageUrl: undefined });
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-1 left-1 p-1 bg-black/50 hover:bg-red-600 rounded-full transition-colors"
+              title="إزالة الصورة"
+            >
+              <X className="w-3 h-3 text-white" />
+            </button>
+          </div>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleImageSelected}
+        />
         <div className="flex items-start gap-2">
           <GripVertical className="w-4 h-4 text-gray-400 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
           <p className="text-sm font-medium text-gray-800 flex-1 leading-relaxed">{card.title}</p>
           <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                fileInputRef.current?.click();
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              disabled={isUploading}
+              className="p-1 hover:bg-green-100 rounded-md disabled:opacity-60"
+              title="رفع صورة للمهمة عبر ImgBB"
+            >
+              {isUploading ? (
+                <Loader2 className="w-3.5 h-3.5 text-green-600 animate-spin" />
+              ) : (
+                <ImagePlus className="w-3.5 h-3.5 text-green-600" />
+              )}
+            </button>
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -263,6 +441,9 @@ function SortableCard({
           </span>
           <span className="h-1.5 w-1.5 rounded-full bg-blue-500/70" />
         </div>
+        {uploadError && (
+          <p className="mt-2 text-[11px] text-red-600 leading-relaxed">{uploadError}</p>
+        )}
       </div>
       {showMoveModal && (
         <MoveCardModal
@@ -296,6 +477,7 @@ function DroppableColumn({
   onAddCard,
   onDeleteCard,
   onMoveCard,
+  onUpdateCard,
   boards,
   currentBoardId,
 }: {
@@ -303,6 +485,7 @@ function DroppableColumn({
   onAddCard: (columnId: string, title: string) => void;
   onDeleteCard: (cardId: string, columnId: string) => void;
   onMoveCard: (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => void;
+  onUpdateCard: (cardId: string, columnId: string, updates: Partial<Card>) => void;
   boards: Board[];
   currentBoardId: string;
 }) {
@@ -355,6 +538,7 @@ function DroppableColumn({
               columnId={column.id}
               onDelete={onDeleteCard}
               onMove={onMoveCard}
+              onUpdateCard={onUpdateCard}
               boards={boards}
               currentBoardId={currentBoardId}
             />
@@ -435,6 +619,7 @@ function BoardView({
   const [newColumnTitle, setNewColumnTitle] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState(board.title);
+  const [showImgbbSettings, setShowImgbbSettings] = useState(false);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const sensors = useSensors(
@@ -581,6 +766,20 @@ function BoardView({
     onUpdateBoard({ ...board, columns: newColumns });
   };
 
+  const handleUpdateCard = (cardId: string, columnId: string, updates: Partial<Card>) => {
+    const newColumns = board.columns.map((col) =>
+      col.id === columnId
+        ? {
+            ...col,
+            cards: col.cards.map((c) =>
+              c.id === cardId ? { ...c, ...updates } : c
+            ),
+          }
+        : col
+    );
+    onUpdateBoard({ ...board, columns: newColumns });
+  };
+
   const handleMoveCard = (cardId: string, columnId: string, targetBoardId: string, targetColumnId: string) => {
     // Find the card to move
     const cardInfo = findCard(cardId);
@@ -690,6 +889,14 @@ function BoardView({
             </h1>
           )}
         </div>
+        <button
+          onClick={() => setShowImgbbSettings(true)}
+          className="mr-auto flex items-center gap-2 text-white/80 hover:text-white bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg text-sm transition-colors"
+          title="إعداد مفتاح ImgBB لرفع الصور"
+        >
+          <ImagePlus className="w-4 h-4" />
+          <span>صور المهام (ImgBB)</span>
+        </button>
       </div>
 
       {/* Board Content */}
@@ -718,6 +925,7 @@ function BoardView({
                   onAddCard={handleAddCard}
                   onDeleteCard={handleDeleteCard}
                   onMoveCard={handleMoveCard}
+                  onUpdateCard={handleUpdateCard}
                   boards={boards}
                   currentBoardId={board.id}
                 />
@@ -777,6 +985,10 @@ function BoardView({
           </DragOverlay>
         </DndContext>
       </div>
+
+      {showImgbbSettings && (
+        <ImgbbSettingsModal onClose={() => setShowImgbbSettings(false)} />
+      )}
     </div>
   );
 }
