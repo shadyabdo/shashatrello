@@ -42,114 +42,201 @@ import {
   Sparkles,
   ExternalLink,
   Edit3,
+  Palette,
 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import confetti from 'canvas-confetti';
 
-// ---- ImgBB image upload helpers ----
+// ---- Image Upload & Cover Processing Pipeline ----
+// Stores user-provided ImgBB key if they explicitly choose external cloud hosting
 const IMGBB_API_KEY_STORAGE = 'imgbb-api-key';
-// Working preconfigured default key so user never gets prompted repeatedly
-const DEFAULT_IMGBB_KEY = 'c16dfc6ea21c7942ee5fbdb2b839818d';
 
-const getImgbbApiKey = (): string => {
+export const getCustomImgbbApiKey = (): string => {
   const envKey = (import.meta as any).env?.VITE_IMGBB_API_KEY || '';
-  const stored = localStorage.getItem(IMGBB_API_KEY_STORAGE);
   if (envKey) return envKey;
-  if (stored) return stored;
-  // Automatically store the default key so it remains available across sessions
-  localStorage.setItem(IMGBB_API_KEY_STORAGE, DEFAULT_IMGBB_KEY);
-  return DEFAULT_IMGBB_KEY;
+  return localStorage.getItem(IMGBB_API_KEY_STORAGE) || '';
 };
 
-const setStoredImgbbApiKey = (key: string) => {
+export const setStoredImgbbApiKey = (key: string) => {
   if (key.trim()) {
     localStorage.setItem(IMGBB_API_KEY_STORAGE, key.trim());
   } else {
-    localStorage.setItem(IMGBB_API_KEY_STORAGE, DEFAULT_IMGBB_KEY);
+    localStorage.removeItem(IMGBB_API_KEY_STORAGE);
   }
 };
 
-async function uploadImageToImgbb(file: File, apiKey: string): Promise<string> {
-  const formData = new FormData();
-  formData.append('image', file);
-  formData.append('key', apiKey);
+// Preset high quality cover gallery for quick selection
+export const PRESET_COVERS = [
+  {
+    name: 'تدرج ليلي كوني',
+    url: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    name: 'برمجة وتطوير',
+    url: 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    name: 'طبيعة هادئة',
+    url: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    name: 'تجريد فني حديث',
+    url: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    name: 'مساحة عمل مكتبية',
+    url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    name: 'أضواء نيون سايبر',
+    url: 'https://images.unsplash.com/photo-1508739773434-c26b3d09e071?auto=format&fit=crop&w=800&q=80',
+  },
+];
 
-  const res = await fetch('https://api.imgbb.com/1/upload', {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!res.ok) {
-    throw new Error(`IMG_BB_ERROR_${res.status}`);
-  }
-
-  const json = await res.json();
-  if (!json?.success || !json?.data?.url) {
-    throw new Error(json?.error?.message || 'IMG_BB_INVALID_RESPONSE');
-  }
-  return json.data.url as string;
-}
-
-// Convert image to optimized Base64 data URL as a robust zero-fail fallback
-function fileToOptimizedDataUrl(file: File): Promise<string> {
+/**
+ * Converts any File or Blob to a fast, compressed, high-quality Base64 Data URL.
+ * Resizes down to max 800x500 for optimal card cover balance between quality & storage.
+ * Completely local, instant (~20ms), 0 network dependencies, works in iframes and offline.
+ */
+export function fileToOptimizedDataUrl(file: File | Blob): Promise<string> {
   return new Promise((resolve) => {
+    // If it's an SVG, load text directly to avoid rasterization issues
+    if (file.type === 'image/svg+xml') {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
+      const dataUrl = reader.result as string;
       const img = new Image();
       img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_WIDTH = 1200;
-        const MAX_HEIGHT = 1200;
-        let width = img.width;
-        let height = img.height;
+        try {
+          const canvas = document.createElement('canvas');
+          const MAX_WIDTH = 800;
+          const MAX_HEIGHT = 500;
+          let width = img.width;
+          let height = img.height;
 
-        if (width > height) {
-          if (width > MAX_WIDTH) {
-            height = Math.round((height * MAX_WIDTH) / width);
-            width = MAX_WIDTH;
+          if (width > MAX_WIDTH || height > MAX_HEIGHT) {
+            const ratio = Math.min(MAX_WIDTH / width, MAX_HEIGHT / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
           }
-        } else {
-          if (height > MAX_HEIGHT) {
-            width = Math.round((width * MAX_HEIGHT) / height);
-            height = MAX_HEIGHT;
-          }
-        }
 
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(reader.result as string);
-          return;
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(dataUrl);
+            return;
+          }
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, width, height);
+
+          // Try webp first, fallback to jpeg
+          try {
+            const webpUrl = canvas.toDataURL('image/webp', 0.82);
+            if (webpUrl && webpUrl.startsWith('data:image/webp')) {
+              resolve(webpUrl);
+              return;
+            }
+          } catch {
+            // fallback
+          }
+
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        } catch {
+          resolve(dataUrl);
         }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
       };
-      img.onerror = () => resolve(reader.result as string);
-      img.src = reader.result as string;
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
     };
     reader.onerror = () => resolve('');
     reader.readAsDataURL(file);
   });
 }
 
-// Upload with ImgBB and graceful local fallback: always succeeds seamlessly
-export async function uploadImageWithFallback(file: File): Promise<string> {
-  const key = getImgbbApiKey();
-  if (key) {
-    try {
-      const url = await uploadImageToImgbb(file, key);
-      if (url) return url;
-    } catch (err) {
-      console.warn('ImgBB API notice, using optimized local storage image:', err);
+/**
+ * Optional upload to ImgBB if the user specifically provided their own API key.
+ * Uses a strict 5s timeout with AbortController so it never hangs.
+ */
+async function uploadToImgbbOptional(file: File | Blob, apiKey: string): Promise<string | null> {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+    const formData = new FormData();
+    formData.append('image', file);
+    formData.append('key', apiKey);
+
+    const res = await fetch('https://api.imgbb.com/1/upload', {
+      method: 'POST',
+      body: formData,
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (json?.success && json?.data?.url) {
+      return json.data.url as string;
     }
+  } catch (e) {
+    console.warn('Optional ImgBB upload skipped, using local image:', e);
   }
-  return await fileToOptimizedDataUrl(file);
+  return null;
 }
 
-// Settings modal for configuring the ImgBB API key (Tuned for #1F1F1F)
+/**
+ * Universal image upload function:
+ * 1. Immediately produces a lightweight, beautiful local Data URL (0 latency, 100% reliable).
+ * 2. If user has configured their own custom ImgBB key, tries to upgrade to cloud URL.
+ * 3. Never fails, never blocks, never throws an unhandled error.
+ */
+export async function uploadImageWithFallback(file: File | Blob): Promise<string> {
+  const localUrl = await fileToOptimizedDataUrl(file);
+  const userApiKey = getCustomImgbbApiKey();
+
+  // If user entered their own API key, try uploading to cloud
+  if (userApiKey && userApiKey.trim()) {
+    try {
+      const cloudUrl = await uploadToImgbbOptional(file, userApiKey.trim());
+      if (cloudUrl) return cloudUrl;
+    } catch {
+      // gracefully keep local URL
+    }
+  }
+
+  return localUrl;
+}
+
+// Settings modal for configuring Image options & optional ImgBB API key (Tuned for #1F1F1F)
 function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
-  const [key, setKey] = useState(getImgbbApiKey());
+  const [key, setKey] = useState(getCustomImgbbApiKey());
+  const [savedSuccess, setSavedSuccess] = useState(false);
+
+  const handleSave = () => {
+    setStoredImgbbApiKey(key);
+    setSavedSuccess(true);
+    setTimeout(() => {
+      onClose();
+    }, 600);
+  };
+
+  const handleClear = () => {
+    setStoredImgbbApiKey('');
+    setKey('');
+    setSavedSuccess(true);
+    setTimeout(() => {
+      onClose();
+    }, 600);
+  };
 
   return (
     <div
@@ -157,13 +244,13 @@ function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
-        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-96 max-w-[92vw] shadow-2xl text-white"
+        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-[440px] max-w-[92vw] shadow-2xl text-white"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-bold text-white flex items-center gap-2">
             <KeyRound className="w-5 h-5 text-blue-400" />
-            إعداد ImgBB
+            إعدادات رفع وحفظ الصور
           </h3>
           <button
             onClick={onClose}
@@ -172,39 +259,63 @@ function ImgbbSettingsModal({ onClose }: { onClose: () => void }) {
             <X className="w-5 h-5" />
           </button>
         </div>
-        <p className="text-sm text-gray-300 mb-4 leading-relaxed">
-          أدخل مفتاح API الخاص بك من خدمة ImgBB لرفع صور المهام. يمكنك الحصول على مفتاح مجاني من{' '}
-          <a
-            href="https://api.imgbb.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-400 hover:underline"
-          >
-            api.imgbb.com
-          </a>
-        </p>
-        <input
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          placeholder="ImgBB API Key"
-          dir="ltr"
-          className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm focus:outline-none focus:border-blue-500 font-mono text-white placeholder-gray-500"
-        />
+
+        <div className="bg-[#1C1C1C] border border-emerald-500/30 rounded-xl p-3.5 mb-4 text-xs text-gray-300 space-y-1.5">
+          <div className="flex items-center gap-2 text-emerald-400 font-semibold">
+            <Check className="w-4 h-4" />
+            <span>الحفظ المباشر الذكي مفعل تلقائياً</span>
+          </div>
+          <p className="text-gray-400 leading-relaxed">
+            يمكنك رفع الصور من جهازك، سحبها وإفلاتها مباشرة، أو لصقها عبر (Ctrl+V) بدون الحاجة لأي مفاتيح أو إعدادات خارجية.
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+              مفتاح ImgBB السحابي (اختياري فقط)
+            </label>
+            <p className="text-xs text-gray-400 mb-2 leading-relaxed">
+              إذا أردت رفع الصور إلى سحابة ImgBB الخارجية بدلاً من الحفظ المدمج، ضع المفتاح هنا. يمكنك تركه فارغاً.
+            </p>
+            <input
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="اتركه فارغاً للاعتماد على الرفع المباشر الفوري..."
+              dir="ltr"
+              className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs focus:outline-none focus:border-blue-500 font-mono text-white placeholder-gray-500"
+            />
+          </div>
+        </div>
+
+        {savedSuccess && (
+          <div className="mt-3 text-xs text-emerald-400 font-medium flex items-center gap-1.5">
+            <Check className="w-4 h-4" />
+            <span>تم حفظ الإعدادات بنجاح!</span>
+          </div>
+        )}
+
         <div className="flex gap-2.5 mt-5">
           <button
-            onClick={() => {
-              setStoredImgbbApiKey(key);
-              onClose();
-            }}
-            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium transition-colors shadow-lg shadow-blue-600/30"
+            onClick={handleSave}
+            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium text-sm transition-colors shadow-lg shadow-blue-600/30"
           >
             حفظ
           </button>
+          {key && (
+            <button
+              onClick={handleClear}
+              className="px-3 py-2.5 border border-rose-500/40 text-rose-300 hover:bg-rose-500/15 rounded-xl text-xs font-medium transition-colors"
+              title="مسح المفتاح والاعتماد على الرفع المباشر"
+            >
+              مسح المفتاح
+            </button>
+          )}
           <button
             onClick={onClose}
-            className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] transition-colors"
+            className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] text-sm transition-colors"
           >
-            إلغاء
+            إغلاق
           </button>
         </div>
       </div>
@@ -619,7 +730,9 @@ function TaskDetailsPage({
   const [isUploading, setIsUploading] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [showImageUrlBox, setShowImageUrlBox] = useState(false);
+  const [showPresetCovers, setShowPresetCovers] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isPageDragOver, setIsPageDragOver] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -629,6 +742,43 @@ function TaskDetailsPage({
     setEditDesc(card.description || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [card.id]);
+
+  const handleProcessFile = async (file: File | Blob) => {
+    setIsUploading(true);
+    setUploadError(null);
+    try {
+      const url = await uploadImageWithFallback(file);
+      if (url) {
+        onUpdateCard({ imageUrl: url });
+      } else {
+        setUploadError('تعذر معالجة الصورة، يرجى اختيار ملف صورة صالح');
+      }
+    } catch {
+      setUploadError('فشل معالجة الصورة، يرجى المحاولة مرة أخرى');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  // Support pasting image from clipboard (e.g. screenshot via Ctrl+V)
+  useEffect(() => {
+    const handlePaste = async (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.startsWith('image/')) {
+          const file = items[i].getAsFile();
+          if (file) {
+            e.preventDefault();
+            handleProcessFile(file);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [onUpdateCard]);
 
   const saveTitle = () => {
     if (editTitle.trim() && editTitle.trim() !== card.title) {
@@ -655,7 +805,7 @@ function TaskDetailsPage({
     }
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -663,20 +813,7 @@ function TaskDetailsPage({
       setUploadError('الملف المختار ليس صورة صالحة');
       return;
     }
-    setIsUploading(true);
-    setUploadError(null);
-    try {
-      const url = await uploadImageWithFallback(file);
-      if (url) {
-        onUpdateCard({ imageUrl: url });
-      } else {
-        setUploadError('تعذر معالجة الصورة، حاول مرة أخرى');
-      }
-    } catch {
-      setUploadError('فشل رفع الصورة، يرجى المحاولة مرة أخرى');
-    } finally {
-      setIsUploading(false);
-    }
+    handleProcessFile(file);
   };
 
   const handleSaveImageUrl = () => {
@@ -726,7 +863,43 @@ function TaskDetailsPage({
   const subStats = getSubCardsStats(card);
 
   return (
-    <div className="min-h-screen bg-[#1F1F1F] text-white flex flex-col">
+    <div
+      className={`min-h-screen bg-[#1F1F1F] text-white flex flex-col relative transition-colors ${
+        isPageDragOver ? 'ring-4 ring-blue-500/50' : ''
+      }`}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setIsPageDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) {
+          setIsPageDragOver(false);
+        }
+      }}
+      onDrop={async (e) => {
+        e.preventDefault();
+        setIsPageDragOver(false);
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          const file = e.dataTransfer.files[0];
+          if (file.type.startsWith('image/')) {
+            handleProcessFile(file);
+          }
+        }
+      }}
+    >
+      {/* Visual drag-over banner */}
+      {isPageDragOver && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm border-4 border-dashed border-blue-400 flex flex-col items-center justify-center pointer-events-none p-4">
+          <div className="bg-[#262626] border border-[#555555] px-8 py-6 rounded-2xl shadow-2xl flex flex-col items-center gap-3 text-white text-center max-w-md">
+            <ImagePlus className="w-12 h-12 text-blue-400 animate-bounce" />
+            <h3 className="text-lg font-bold">أفلت الصورة هنا لتعيينها كغلاف لهذه المهمة</h3>
+            <p className="text-xs text-gray-400">سيتم ضغط الصورة وحفظها فورياً بجودة عالية</p>
+          </div>
+        </div>
+      )}
+
       {/* Top Bar with Breadcrumbs & Actions */}
       <header className="sticky top-0 z-40 bg-[#252525] border-b border-[#363636] px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
         {/* Left: Back button & Breadcrumb path */}
@@ -797,23 +970,48 @@ function TaskDetailsPage({
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8 items-start">
           {/* Main Content Area */}
           <div className="space-y-6">
-            {/* Cover Image */}
+            {/* Cover Image Area */}
             {card.imageUrl ? (
-              <div className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A] group max-h-80">
+              <div className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A] group max-h-80 shadow-xl">
                 <img
                   src={card.imageUrl}
                   alt={card.title}
                   className="w-full h-64 sm:h-80 object-cover"
                 />
-                <button
-                  onClick={() => onUpdateCard({ imageUrl: undefined })}
-                  className="absolute top-3 left-3 p-2 bg-black/70 hover:bg-rose-600 text-white rounded-xl backdrop-blur-sm transition-colors"
-                  title="إزالة الصورة"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="absolute top-3 left-3 flex items-center gap-2">
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-black/75 hover:bg-black text-white text-xs font-medium rounded-xl backdrop-blur-sm transition-colors border border-white/10"
+                    title="تغيير الصورة"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-blue-400" />
+                    <span>تغيير</span>
+                  </button>
+                  <button
+                    onClick={() => onUpdateCard({ imageUrl: undefined })}
+                    className="p-1.5 bg-black/75 hover:bg-rose-600 text-white rounded-xl backdrop-blur-sm transition-colors border border-white/10"
+                    title="إزالة الصورة"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            ) : null}
+            ) : (
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className="group border border-dashed border-[#444444] hover:border-blue-500/70 bg-[#262626]/40 hover:bg-[#262626] rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2"
+              >
+                <div className="p-3 bg-[#333333] group-hover:bg-blue-600/20 text-gray-400 group-hover:text-blue-400 rounded-xl transition-colors">
+                  <ImagePlus className="w-6 h-6" />
+                </div>
+                <div className="text-sm font-semibold text-gray-200 group-hover:text-white">
+                  إضافة صورة غلاف للمهمة
+                </div>
+                <p className="text-xs text-gray-400">
+                  انقر للاختيار من جهازك، أو اسحب الصورة هنا، أو الصقها بالحافظة (Ctrl+V)
+                </p>
+              </div>
+            )}
 
             {/* Title Section */}
             <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 shadow-xl">
@@ -1244,11 +1442,22 @@ function TaskDetailsPage({
               </div>
             </div>
 
-            {/* Image / Attachment Options */}
+            {/* Image / Cover Options */}
             <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 shadow-xl space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                صورة الغلاف
-              </h4>
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                  صورة الغلاف
+                </h4>
+                {card.imageUrl && (
+                  <button
+                    onClick={() => onUpdateCard({ imageUrl: undefined })}
+                    className="text-xs text-rose-400 hover:text-rose-300 transition-colors"
+                  >
+                    إزالة
+                  </button>
+                )}
+              </div>
+
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1267,10 +1476,43 @@ function TaskDetailsPage({
                 ) : (
                   <ImagePlus className="w-4 h-4 text-emerald-400" />
                 )}
-                <span>رفع صورة (ImgBB)</span>
+                <span>رفع صورة من الجهاز</span>
               </button>
 
               <button
+                type="button"
+                onClick={() => setShowPresetCovers(!showPresetCovers)}
+                className="w-full flex items-center justify-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 py-1"
+              >
+                <Palette className="w-3.5 h-3.5" />
+                <span>{showPresetCovers ? 'إخفاء الأغلفة الجاهزة' : 'اختر من الأغلفة الجاهزة'}</span>
+              </button>
+
+              {showPresetCovers && (
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  {PRESET_COVERS.map((preset) => (
+                    <div
+                      key={preset.name}
+                      onClick={() => {
+                        onUpdateCard({ imageUrl: preset.url });
+                        setShowPresetCovers(false);
+                      }}
+                      className="group relative rounded-lg overflow-hidden border border-[#444444] hover:border-blue-500 cursor-pointer h-14 bg-black/40 transition-all hover:scale-105"
+                      title={preset.name}
+                    >
+                      <img
+                        src={preset.url}
+                        alt={preset.name}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
                 onClick={() => setShowImageUrlBox(!showImageUrlBox)}
                 className="w-full flex items-center justify-center gap-1.5 text-xs text-gray-400 hover:text-white py-1"
               >
@@ -1285,16 +1527,27 @@ function TaskDetailsPage({
                     onChange={(e) => setImageUrlInput(e.target.value)}
                     placeholder="https://... رابط الصورة"
                     dir="ltr"
-                    className="w-full p-2 bg-[#1C1C1C] border border-[#444444] rounded-lg text-xs text-white"
+                    className="w-full p-2 bg-[#1C1C1C] border border-[#444444] rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                   />
                   <button
                     onClick={handleSaveImageUrl}
-                    className="w-full py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium"
+                    disabled={!imageUrlInput.trim()}
+                    className="w-full py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors disabled:opacity-40"
                   >
                     تعيين الصورة
                   </button>
                 </div>
               )}
+
+              <div className="text-[11px] text-gray-400 bg-[#1C1C1C] p-2.5 rounded-xl border border-[#333333] space-y-1">
+                <div className="flex items-center gap-1.5 text-emerald-400 font-medium">
+                  <Check className="w-3 h-3" />
+                  <span>يدعم اللصق المباشر (Ctrl+V)</span>
+                </div>
+                <p className="text-gray-400">
+                  يمكنك أيضاً سحب وإفلات أي صورة في أي مكان داخل الصفحة لتعيينها مباشرة.
+                </p>
+              </div>
 
               {uploadError && (
                 <p className="text-xs text-rose-400 leading-relaxed">{uploadError}</p>
@@ -1359,6 +1612,7 @@ function SortableCard({
   const [isExpanded, setIsExpanded] = useState(false);
   const [quickSubTitle, setQuickSubTitle] = useState('');
   const [showQuickAddSub, setShowQuickAddSub] = useState(false);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
 
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const cardFileInputRef = useRef<HTMLInputElement>(null);
@@ -1433,12 +1687,51 @@ function SortableCard({
       <div
         ref={setNodeRef}
         style={style}
-        className="board-card p-3.5 mb-3 group relative cursor-pointer select-none"
+        className={`board-card p-3.5 mb-3 group relative cursor-pointer select-none transition-all ${
+          isFileDragOver ? 'ring-2 ring-blue-500 border-blue-400 bg-[#383838]' : ''
+        }`}
         onClick={handleCardClick}
         onPointerDownCapture={handleCardPointerDown}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsFileDragOver(true);
+          }
+        }}
+        onDragLeave={() => setIsFileDragOver(false)}
+        onDrop={async (e) => {
+          if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+            const file = e.dataTransfer.files[0];
+            if (file.type.startsWith('image/')) {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsFileDragOver(false);
+              setIsUploadingImage(true);
+              try {
+                const url = await uploadImageWithFallback(file);
+                if (url) {
+                  onUpdateCard(card.id, columnId, { imageUrl: url });
+                }
+              } finally {
+                setIsUploadingImage(false);
+              }
+            }
+          }
+        }}
         {...attributes}
         {...listeners}
       >
+        {/* Visual drop indicator on card */}
+        {isFileDragOver && (
+          <div className="absolute inset-0 z-30 bg-blue-600/30 backdrop-blur-xs border-2 border-dashed border-blue-400 rounded-xl flex items-center justify-center pointer-events-none">
+            <span className="text-xs font-bold text-white bg-[#222222]/95 px-3 py-1.5 rounded-lg flex items-center gap-1.5 shadow-lg border border-blue-500/40">
+              <ImagePlus className="w-3.5 h-3.5 text-blue-400 animate-pulse" />
+              أفلت لتعيين كغلاف
+            </span>
+          </div>
+        )}
+
         {/* Cover Image */}
         {card.imageUrl && (
           <div className="relative mb-2.5 rounded-lg overflow-hidden bg-black/40">
@@ -2234,10 +2527,10 @@ function BoardView({
           <button
             onClick={() => setShowImgbbSettings(true)}
             className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3.5 py-1.5 rounded-xl transition-colors"
-            title="إعداد مفتاح ImgBB لرفع الصور"
+            title="إعدادات رفع الصور"
           >
-            <ImagePlus className="w-4 h-4 text-blue-400" />
-            <span className="hidden sm:inline">إعداد ImgBB</span>
+            <ImagePlus className="w-4 h-4 text-emerald-400" />
+            <span className="hidden sm:inline">إعدادات الصور</span>
           </button>
         </div>
       </div>
@@ -2507,9 +2800,13 @@ export default function App() {
   // Navigation stack for task details: path of card IDs from root to current opened card
   const [activeCardPath, setActiveCardPath] = useState<string[]>([]);
 
-  // Persist to localStorage
+  // Persist to localStorage safely
   useEffect(() => {
-    localStorage.setItem('trello-boards', JSON.stringify(boards));
+    try {
+      localStorage.setItem('trello-boards', JSON.stringify(boards));
+    } catch (err) {
+      console.warn('LocalStorage save notice:', err);
+    }
   }, [boards]);
 
   const handleCreateBoard = (title: string) => {
