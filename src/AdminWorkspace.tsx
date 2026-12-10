@@ -28,17 +28,21 @@ import {
   ArrowRight,
   RefreshCw,
   Layers,
+  Search,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { SmoothDropdown } from './SmoothDropdown';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
   DEFAULT_ROLE_PERMISSIONS,
   EMPTY_VISIBILITY,
   FIXED_CLIENTS_BOARD_ID,
   purgeAllBoardsExceptClients,
+  purgeAllWorkspaceBoards,
   canUserSeeCard,
   canUserSeeBoard,
   canUserSeeColumn,
+  signInWithGoogle,
   signInWithEmailPassword,
   autoSetupAdminWithEmailPassword,
   createDepartmentInFirestore,
@@ -211,6 +215,20 @@ export function AuthScreen({ onSessionUpdated }: { onSessionUpdated?: () => void
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    setErrorInfo(null);
+    setInfoNotice(null);
+    setLoading(true);
+    try {
+      await signInWithGoogle();
+      onSessionUpdated?.();
+    } catch (err) {
+      setErrorInfo(formatAuthErrorArabic(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex items-center justify-center p-4 text-white">
       <motion.div
@@ -228,6 +246,29 @@ export function AuthScreen({ onSessionUpdated }: { onSessionUpdated?: () => void
           <p className="text-xs text-gray-400 mt-1">
             إدارة الأقسام، المستخدمين، وصلاحيات رؤية الكروت على مستوى السيستم
           </p>
+        </div>
+
+        {/* Quick Google Sign In */}
+        <div className="p-4 pb-0">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleGoogleSignIn}
+            className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-gray-100 text-gray-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-colors shadow-sm disabled:opacity-50"
+          >
+            <svg className="w-4 h-4" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+            </svg>
+            <span>تسجيل الدخول السريع بحساب Google</span>
+          </button>
+          <div className="flex items-center gap-2 my-3 text-[11px] text-gray-500">
+            <div className="flex-1 h-px bg-[#383838]"></div>
+            <span>أو تسجيل الدخول اليدوي</span>
+            <div className="flex-1 h-px bg-[#383838]"></div>
+          </div>
         </div>
 
         {/* Mode Switcher Tabs */}
@@ -612,33 +653,31 @@ export function NotificationsBell({
                       </div>
 
                       {targetScope === 'department' && (
-                        <select
+                        <SmoothDropdown
+                          size="sm"
                           value={selectedDeptId}
-                          onChange={(e) => setSelectedDeptId(e.target.value)}
-                          className="w-full p-2 bg-[#1A1A1A] border border-[#444444] rounded-xl text-xs text-white"
-                        >
-                          <option value="">اختر القسم...</option>
-                          {departments.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {d.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={setSelectedDeptId}
+                          placeholder="اختر القسم..."
+                          options={departments.map((d) => ({
+                            value: d.id,
+                            label: d.name,
+                            dotClassName: (DEPT_COLORS[d.color] || DEPT_COLORS.blue).dot,
+                          }))}
+                        />
                       )}
 
                       {targetScope === 'user' && (
-                        <select
+                        <SmoothDropdown
+                          size="sm"
                           value={selectedUserId}
-                          onChange={(e) => setSelectedUserId(e.target.value)}
-                          className="w-full p-2 bg-[#1A1A1A] border border-[#444444] rounded-xl text-xs text-white"
-                        >
-                          <option value="">اختر المستخدم...</option>
-                          {users.map((u) => (
-                            <option key={u.uid} value={u.uid}>
-                              {u.displayName} ({u.email})
-                            </option>
-                          ))}
-                        </select>
+                          onChange={setSelectedUserId}
+                          placeholder="اختر المستخدم..."
+                          options={users.map((u) => ({
+                            value: u.uid,
+                            label: u.displayName,
+                            subtitle: u.email,
+                          }))}
+                        />
                       )}
 
                       <input
@@ -719,6 +758,7 @@ export function VisibilityControlModal({
   isOpen,
   targetType,
   targetTitle,
+  boardId,
   initialVisibility,
   initialColumnDepartmentId,
   boardVisibility,
@@ -731,6 +771,7 @@ export function VisibilityControlModal({
   isOpen: boolean;
   targetType: 'board' | 'column' | 'card';
   targetTitle: string;
+  boardId?: string;
   initialVisibility: VisibilityConfig;
   initialColumnDepartmentId?: string;
   boardVisibility?: VisibilityConfig;
@@ -780,7 +821,7 @@ export function VisibilityControlModal({
 
   // Preview who among non-admin active users will see this item
   const previewVisibleUsers = nonAdminUsers.filter((u) => {
-    if (targetType === 'board') return canUserSeeBoard(u, draftVis);
+    if (targetType === 'board') return canUserSeeBoard(u, draftVis, boardId);
     if (targetType === 'column') {
       return canUserSeeColumn(u, {
         id: 'preview',
@@ -793,7 +834,8 @@ export function VisibilityControlModal({
       u,
       boardVisibility || EMPTY_VISIBILITY,
       columnMeta,
-      draftVis
+      draftVis,
+      boardId
     );
   });
 
@@ -842,18 +884,20 @@ export function VisibilityControlModal({
                 <Building2 className="w-4 h-4 text-blue-400" />
                 <span>ربط هذه القائمة بقسم محدد</span>
               </label>
-              <select
+              <SmoothDropdown
+                size="sm"
                 value={colDeptId}
-                onChange={(e) => setColDeptId(e.target.value)}
-                className="w-full p-2.5 bg-[#161616] border border-[#444444] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
-              >
-                <option value="">عام (بدون تقييد بقسم واحد)</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setColDeptId}
+                placeholder="عام (بدون تقييد بقسم واحد)"
+                options={[
+                  { value: '', label: 'عام (بدون تقييد بقسم واحد)' },
+                  ...departments.map((d) => ({
+                    value: d.id,
+                    label: d.name,
+                    dotClassName: (DEPT_COLORS[d.color] || DEPT_COLORS.blue).dot,
+                  })),
+                ]}
+              />
               <p className="text-[11px] text-gray-400">
                 عند ربط القائمة بقسم، تظهر القائمة وكروتها تلقائياً لأعضاء هذا القسم (ما لم يتم استبعادهم أو تحديد وضع خاص).
               </p>
@@ -1123,7 +1167,7 @@ export interface UsersManagementPageProps {
   invites: UserInviteRecord[];
   boards: FirestoreBoardRecord[];
   onSyncVisibility: (nextUsers: ManagedUserRecord[], targetBoards?: FirestoreBoardRecord[]) => Promise<void>;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 export function UsersManagementPage({
@@ -1154,6 +1198,9 @@ export function UsersManagementPage({
   const [editingBoardAccess, setEditingBoardAccess] = useState<Record<string, BoardAccessType>>({});
   const [savingUser, setSavingUser] = useState(false);
   const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
+
+  // Search filter state
+  const [userSearchQuery, setUserSearchQuery] = useState('');
 
   // Purge boards state
   const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
@@ -1315,16 +1362,29 @@ export function UsersManagementPage({
     setConfirmDeleteUid(null);
   };
 
+  const [purgeMode, setPurgeMode] = useState<'all' | 'exceptClients'>('exceptClients');
+
   const handlePurgeBoards = async () => {
     setPurgingBoards(true);
     setPurgeFeedback(null);
     try {
-      const remainingBoards = await purgeAllBoardsExceptClients(users);
-      await onSyncVisibility(users, remainingBoards);
-      setPurgeFeedback({
-        kind: 'ok',
-        text: 'تم بنجاح إلغاء وحذف كافة البوردات الأخرى من الفايربيز مع الإبقاء على بورد العملاء فقط.',
-      });
+      if (purgeMode === 'all') {
+        const deletedBoardIds = await purgeAllWorkspaceBoards(users);
+        const remainingBoards = boards.filter((b) => !deletedBoardIds.includes(b.id));
+        await onSyncVisibility(users, remainingBoards);
+        setPurgeFeedback({
+          kind: 'ok',
+          text: 'تم بنجاح حذف كافة البوردات والكروت من الفايربيز وتهيئة مساحة عمل نظيفة تماماً.',
+        });
+      } else {
+        const deletedBoardIds = await purgeAllBoardsExceptClients(users);
+        const remainingBoards = boards.filter((b) => !deletedBoardIds.includes(b.id));
+        await onSyncVisibility(users, remainingBoards);
+        setPurgeFeedback({
+          kind: 'ok',
+          text: 'تم بنجاح إلغاء وحذف كافة البوردات الأخرى من الفايربيز مع الإبقاء على بورد العملاء فقط.',
+        });
+      }
       setShowPurgeConfirm(false);
     } catch (err) {
       setPurgeFeedback({
@@ -1355,7 +1415,16 @@ export function UsersManagementPage({
     setEditingDeptId(null);
   };
 
-  const unassignedUsers = users.filter((u) => u.departmentIds.length === 0);
+  const filteredUsersList = users.filter((u) => {
+    const q = userSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      u.displayName.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q)
+    );
+  });
+
+  const unassignedUsers = filteredUsersList.filter((u) => u.departmentIds.length === 0);
 
   const renderUserCard = (u: ManagedUserRecord, keyPrefix: string) => {
     const isSelf = u.uid === currentAdminUid;
@@ -1539,13 +1608,13 @@ export function UsersManagementPage({
 
   return (
     <div className="min-h-screen bg-[#181818] text-white flex flex-col font-sans">
-      {/* Top Header Navigation */}
-      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-4">
+      {/* Top Header Navigation (Desktop/Tablet only - Mobile uses bottom icon bar) */}
+      <header className="hidden md:block sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-4">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={onBack}
+              onClick={() => onBack?.()}
               className="px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-2 transition-colors"
             >
               <ArrowRight className="w-4 h-4 text-blue-400" />
@@ -1569,12 +1638,15 @@ export function UsersManagementPage({
             {/* Purge boards button */}
             <button
               type="button"
-              onClick={() => setShowPurgeConfirm(true)}
+              onClick={() => {
+                setPurgeMode('exceptClients');
+                setShowPurgeConfirm(true);
+              }}
               className="px-3.5 py-2 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-1.5 transition-colors"
-              title="إلغاء كل البوردات من الفايربيز مع الإبقاء على بورد العملاء فقط"
+              title="حذف كافة البوردات ما عدا لوحة العملاء (للمدير والسيلز فقط)"
             >
               <Trash2 className="w-4 h-4 text-rose-400" />
-              <span>تنظيف البوردات (العملاء فقط)</span>
+              <span>حذف كل اللوحات ما عدا العملاء</span>
             </button>
 
             {/* Tab switchers */}
@@ -1609,7 +1681,47 @@ export function UsersManagementPage({
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-8 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-8 pb-24 md:pb-8 space-y-6">
+        {/* Mobile Controls (No top header on mobile) */}
+        <div className="md:hidden space-y-2.5">
+          <div className="flex items-center bg-[#242424] p-1 rounded-xl border border-[#383838]">
+            <button
+              type="button"
+              onClick={() => setTab('users')}
+              className={`flex-1 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                tab === 'users'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-gray-300 hover:text-white'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>المستخدمون ({users.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('departments')}
+              className={`flex-1 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                tab === 'departments'
+                  ? 'bg-purple-600 text-white shadow-sm'
+                  : 'text-gray-300 hover:text-white'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>الأقسام ({departments.length})</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPurgeMode('exceptClients');
+              setShowPurgeConfirm(true);
+            }}
+            className="w-full py-2 px-3 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Trash2 className="w-4 h-4 text-rose-400" />
+            <span>حذف كل اللوحات ما عدا العملاء</span>
+          </button>
+        </div>
         {purgeFeedback && (
           <div
             className={`p-4 rounded-2xl text-xs border flex items-center justify-between gap-3 ${
@@ -1739,16 +1851,17 @@ export function UsersManagementPage({
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-gray-300 mb-1.5">الدور الوظيفي</label>
-                        <select
+                        <SmoothDropdown
+                          size="sm"
                           value={newUserRole}
-                          onChange={(e) => handleRoleSelectForNew(e.target.value as UserRole)}
-                          className="w-full p-2.5 bg-[#161616] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
-                        >
-                          <option value="member">عضو</option>
-                          <option value="manager">مشرف قسم</option>
-                          <option value="viewer">مشاهد فقط</option>
-                          <option value="admin">مدير نظام</option>
-                        </select>
+                          onChange={(val) => handleRoleSelectForNew(val as UserRole)}
+                          options={[
+                            { value: 'member', label: 'عضو', dotClassName: 'bg-blue-400' },
+                            { value: 'manager', label: 'مشرف قسم', dotClassName: 'bg-purple-400' },
+                            { value: 'viewer', label: 'مشاهد فقط', dotClassName: 'bg-gray-400' },
+                            { value: 'admin', label: 'مدير نظام', dotClassName: 'bg-amber-400' },
+                          ]}
+                        />
                       </div>
                     </div>
 
@@ -1888,14 +2001,26 @@ export function UsersManagementPage({
 
             {/* Kanban Columns of Users by Department */}
             <div className="space-y-4">
-              <h3 className="text-sm font-bold text-gray-200 flex items-center gap-2">
-                <Users className="w-4 h-4 text-blue-400" />
-                <span>قائمة المستخدمين وصلاحيات البوردات حسب الأقسام:</span>
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-sm font-bold text-gray-200 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-blue-400" />
+                  <span>قائمة المستخدمين وصلاحيات البوردات حسب الأقسام:</span>
+                </h3>
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={userSearchQuery}
+                    onChange={(e) => setUserSearchQuery(e.target.value)}
+                    placeholder="ابحث بالاسم أو البريد..."
+                    className="w-full pr-8 pl-3 py-2 bg-[#202020] border border-[#3E3E3E] rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
                 {departments.map((dept) => {
-                  const deptUsers = users.filter((u) => u.departmentIds.includes(dept.id));
+                  const deptUsers = filteredUsersList.filter((u) => u.departmentIds.includes(dept.id));
                   const colTheme = DEPT_COLORS[dept.color] || DEPT_COLORS.blue;
                   return (
                     <div
@@ -2000,17 +2125,16 @@ export function UsersManagementPage({
                   placeholder="اسم القسم (مثال: المبيعات، التصميم)..."
                   className="p-2.5 bg-[#141414] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-purple-500"
                 />
-                <select
+                <SmoothDropdown
+                  size="sm"
                   value={newDeptColor}
-                  onChange={(e) => setNewDeptColor(e.target.value)}
-                  className="p-2.5 bg-[#141414] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-purple-500"
-                >
-                  {Object.entries(DEPT_COLORS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      لون القسم: {v.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setNewDeptColor}
+                  options={Object.entries(DEPT_COLORS).map(([k, v]) => ({
+                    value: k,
+                    label: `لون القسم: ${v.label}`,
+                    dotClassName: v.dot,
+                  }))}
+                />
                 <input
                   value={newDeptDesc}
                   onChange={(e) => setNewDeptDesc(e.target.value)}
@@ -2047,17 +2171,16 @@ export function UsersManagementPage({
                           onChange={(e) => setEditDeptName(e.target.value)}
                           className="w-full p-2 bg-[#141414] border border-purple-500 rounded-lg text-xs text-white"
                         />
-                        <select
+                        <SmoothDropdown
+                          size="sm"
                           value={editDeptColor}
-                          onChange={(e) => setEditDeptColor(e.target.value)}
-                          className="w-full p-2 bg-[#141414] border border-[#404040] rounded-lg text-xs text-white"
-                        >
-                          {Object.entries(DEPT_COLORS).map(([k, v]) => (
-                            <option key={k} value={k}>
-                              {v.label}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={setEditDeptColor}
+                          options={Object.entries(DEPT_COLORS).map(([k, v]) => ({
+                            value: k,
+                            label: v.label,
+                            dotClassName: v.dot,
+                          }))}
+                        />
                         <div className="flex gap-2">
                           <button
                             type="button"
@@ -2156,24 +2279,25 @@ export function UsersManagementPage({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-gray-300 font-semibold mb-1">الدور الوظيفي</label>
-                  <select
+                  <SmoothDropdown
+                    size="sm"
                     value={editingUser.role}
                     disabled={editingUser.uid === currentAdminUid}
-                    onChange={(e) => {
-                      const nextRole = e.target.value as UserRole;
+                    onChange={(val) => {
+                      const nextRole = val as UserRole;
                       setEditingUser({
                         ...editingUser,
                         role: nextRole,
                         permissions: { ...DEFAULT_ROLE_PERMISSIONS[nextRole] },
                       });
                     }}
-                    className="w-full p-2.5 bg-[#161616] border border-[#3E3E3E] rounded-xl text-white text-xs disabled:opacity-50"
-                  >
-                    <option value="member">عضو</option>
-                    <option value="manager">مشرف قسم</option>
-                    <option value="viewer">مشاهد فقط</option>
-                    <option value="admin">مدير نظام</option>
-                  </select>
+                    options={[
+                      { value: 'member', label: 'عضو', dotClassName: 'bg-blue-400' },
+                      { value: 'manager', label: 'مشرف قسم', dotClassName: 'bg-purple-400' },
+                      { value: 'viewer', label: 'مشاهد فقط', dotClassName: 'bg-gray-400' },
+                      { value: 'admin', label: 'مدير نظام', dotClassName: 'bg-amber-400' },
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -2192,6 +2316,48 @@ export function UsersManagementPage({
                   </button>
                 </div>
               </div>
+
+              {/* Granular Card Permissions */}
+              {editingUser.role !== 'admin' && (
+                <div className="bg-[#181818] border border-[#383838] rounded-xl p-3 space-y-2">
+                  <label className="block text-gray-200 font-bold text-xs">الصلاحيات التفصيلية للمهام:</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { key: 'canCreateCards', label: 'إنشاء كروت ومهام' },
+                        { key: 'canEditCards', label: 'تعديل الكروت' },
+                        { key: 'canMoveCards', label: 'سحب ونقل الكروت' },
+                        { key: 'canDeleteCards', label: 'حذف الكروت' },
+                      ] as const
+                    ).map((perm) => {
+                      const active = editingUser.permissions[perm.key];
+                      return (
+                        <button
+                          key={perm.key}
+                          type="button"
+                          onClick={() =>
+                            setEditingUser({
+                              ...editingUser,
+                              permissions: {
+                                ...editingUser.permissions,
+                                [perm.key]: !active,
+                              },
+                            })
+                          }
+                          className={`px-2.5 py-2 rounded-lg border text-[11px] font-medium flex items-center justify-between transition-colors ${
+                            active
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                              : 'bg-[#141414] border-[#333333] text-gray-400'
+                          }`}
+                        >
+                          <span>{perm.label}</span>
+                          {active && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Department assignment */}
               <div>
@@ -2334,11 +2500,47 @@ export function UsersManagementPage({
             </div>
 
             <h3 className="text-base sm:text-lg font-bold text-white">
-              تأكيد حذف جميع البوردات والإبقاء على بورد العملاء فقط
+              {purgeMode === 'all'
+                ? 'تأكيد حذف كافة البوردات والبدء على نضافة'
+                : 'تأكيد حذف البوردات والإبقاء على بورد العملاء فقط'}
             </h3>
 
+            {/* Mode selection buttons */}
+            <div className="grid grid-cols-2 gap-2 bg-[#1A1A1A] p-1.5 rounded-xl border border-[#383838]">
+              <button
+                type="button"
+                onClick={() => setPurgeMode('all')}
+                className={`py-2 px-2.5 rounded-lg text-xs font-bold transition-colors ${
+                  purgeMode === 'all'
+                    ? 'bg-rose-600 text-white shadow'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                حذف كل البوردات (البدء على نضافة)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPurgeMode('exceptClients')}
+                className={`py-2 px-2.5 rounded-lg text-xs font-bold transition-colors ${
+                  purgeMode === 'exceptClients'
+                    ? 'bg-rose-600 text-white shadow'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                الإبقاء على بورد العملاء
+              </button>
+            </div>
+
             <p className="text-xs text-gray-300 leading-relaxed text-right bg-[#1A1A1A] p-3 rounded-xl border border-[#383838]">
-              بناءً على طلبك، سيتم حذف كل البوردات الأخرى وكافة كروتها من الفايربيز نهائياً ما عدا بورد العملاء الثابت، وسيقتصر ظهور بورد العملاء فقط على المدير وفريق المبيعات (Sales).
+              {purgeMode === 'all' ? (
+                <>
+                  بناءً على طلبك، سيتم حذف <strong>كافة البوردات والقوائم والمهام</strong> والكروت من الفايربيز نهائياً وتصفير مساحة العمل للبدء على نضافة من الصفر تماماً.
+                </>
+              ) : (
+                <>
+                  سيتم حذف كل البوردات الأخرى وكافة كروتها من الفايربيز نهائياً ما عدا بورد العملاء الثابت، وسيقتصر ظهور بورد العملاء على المدير وفريق المبيعات.
+                </>
+              )}
               <br />
               <strong className="text-rose-400">هذا الإجراء نهائي ولا يمكن التراجع عنه.</strong>
             </p>

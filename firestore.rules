@@ -39,7 +39,8 @@ service cloud.firestore {
                request.auth.token.email.lower() == 'shadyfirebase@mail.com' ||
                request.auth.token.email.lower() == 'shadyfirebase@gmail.com' ||
                request.auth.token.email.lower() == 'yasreb2465@gmail.com' ||
-               request.auth.token.email.lower() == 'qwertyuiop88vm@gmail.com'
+               request.auth.token.email.lower() == 'qwertyuiop88vm@gmail.com' ||
+               request.auth.token.email.lower() == 'odinwalvaradok@gmail.com'
              );
     }
 
@@ -393,10 +394,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt == request.time &&
                        isBoardAdminUpdateAction();
-      allow delete: if isAdmin() &&
-                       isValidId(boardId) &&
-                       boardId != 'board-clients-fixed' &&
-                       (!('isFixed' in existing()) || existing().isFixed != true);
+      allow delete: if isAdmin() && isValidId(boardId);
 
       // 7. Cards Subcollection (Visibility gated by visibleTo + deniedUserIds & permissions)
       match /cards/{cardId} {

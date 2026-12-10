@@ -64,6 +64,8 @@ import {
   UserCheck,
   UserPlus,
   Search,
+  Type,
+  RefreshCw as SyncIcon,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { v4 as uuidv4 } from 'uuid';
@@ -124,10 +126,14 @@ import {
   NotificationsBell,
   VisibilityControlModal,
   UsersBoardModal,
-  UsersManagementPage,
   UserHeaderBadge,
   DEPT_COLORS,
 } from './AdminWorkspace';
+import { FontSelectorModal } from './FontSelectorModal';
+import { getUserFontPreference, applyFontToDOM } from './fontManager';
+import { MobileBottomNav } from './MobileBottomNav';
+import { ParentCardModal, type ParentCardModalData } from './ParentCardModal';
+import { SmoothDropdown } from './SmoothDropdown';
 
 const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -446,6 +452,7 @@ function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () 
 export interface Card {
   id: string;
   title: string;
+  syncId?: string;
   clientCode?: string;
   clientPhone?: string;
   description?: string;
@@ -762,7 +769,7 @@ function BoardSwitcherModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[75] p-4"
           onClick={onClose}
         >
           <motion.div
@@ -965,37 +972,33 @@ function MoveCardModal({
                 <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
                   اختر اللوحة
                 </label>
-                <select
+                <SmoothDropdown
                   value={selectedBoardId}
-                  onChange={(e) => {
-                    setSelectedBoardId(e.target.value);
+                  onChange={(val) => {
+                    setSelectedBoardId(val);
                     setSelectedColumnId('');
                   }}
-                  className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
-                >
-                  {boards.map((b) => (
-                    <option key={b.id} value={b.id} className="bg-[#262626]">
-                      {b.title}
-                    </option>
-                  ))}
-                </select>
+                  options={boards.map((b) => ({
+                    value: b.id,
+                    label: b.title,
+                    dotClassName: isClientsBoard(b) ? 'bg-amber-400' : 'bg-blue-400',
+                  }))}
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
                   اختر القائمة
                 </label>
-                <select
+                <SmoothDropdown
                   value={selectedColumnId}
-                  onChange={(e) => setSelectedColumnId(e.target.value)}
-                  className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
-                >
-                  {availableColumns.map((c) => (
-                    <option key={c.id} value={c.id} className="bg-[#262626]">
-                      {c.title}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSelectedColumnId}
+                  placeholder="اختر القائمة..."
+                  options={availableColumns.map((c) => ({
+                    value: c.id,
+                    label: c.title,
+                  }))}
+                />
               </div>
             </div>
 
@@ -1070,7 +1073,17 @@ function SortableSubCardItem({
         transition={{ duration: 0.26, ease: SMOOTH_EASE }}
         className="overflow-hidden"
       >
-        <div className="group flex items-center gap-3 p-3.5 bg-[#333333] hover:bg-[#3B3B3B] border border-[#444444] rounded-xl transition-colors">
+        <div
+          className={`group flex items-center gap-3 p-3.5 bg-[#2A2A2A] hover:bg-[#333333] border border-[#404040] hover:border-blue-500/45 border-r-4 ${
+            sub.completed
+              ? 'border-r-emerald-500/80 opacity-85'
+              : sub.priority === 'high'
+              ? 'border-r-rose-500'
+              : sub.priority === 'medium'
+              ? 'border-r-amber-500'
+              : 'border-r-blue-500/70'
+          } rounded-xl transition-all`}
+        >
           <button
             type="button"
             {...attributes}
@@ -1102,7 +1115,16 @@ function SortableSubCardItem({
               {sub.title}
             </p>
 
-            <div className="mt-1 flex items-center gap-2 flex-wrap text-xs text-gray-300">
+            <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs text-gray-300">
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                  sub.completed
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                    : 'bg-[#202020] text-gray-400 border-[#383838]'
+                }`}
+              >
+                {sub.completed ? 'مكتمل' : 'قيد التنفيذ'}
+              </span>
               {sub.priority && (
                 <span
                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[sub.priority].className}`}
@@ -1113,7 +1135,7 @@ function SortableSubCardItem({
               {nestedStats.total > 0 && (
                 <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 bg-blue-500/20 px-1.5 py-0.5 rounded border border-blue-500/30">
                   <Layers className="w-2.5 h-2.5" />
-                  {nestedStats.total} كروت بالداخل
+                  {nestedStats.completed}/{nestedStats.total} كروت بالداخل
                 </span>
               )}
               {sub.checklist && sub.checklist.length > 0 && (
@@ -1129,7 +1151,7 @@ function SortableSubCardItem({
           <div className="flex items-center gap-1 flex-shrink-0">
             <button
               onClick={onOpenCard}
-              className="px-2.5 py-1.5 bg-[#262626] hover:bg-blue-600 text-gray-200 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1 transition-colors border border-[#444444]"
+              className="px-2.5 py-1.5 bg-[#202020] hover:bg-blue-600 text-gray-200 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1 transition-colors border border-[#3E3E3E]"
               title="فتح صفحة هذا الكارت الفرعي"
             >
               <span>فتح</span>
@@ -1156,6 +1178,7 @@ function SortableSubCardItem({
 // ==========================================
 function TaskDetailsPage({
   card,
+  boardId,
   boardTitle,
   isClients,
   columnTitle,
@@ -1176,9 +1199,13 @@ function TaskDetailsPage({
   boardVisibility,
   columnMeta,
   onUpdateCardVisibility,
+  allBoards,
+  onSyncCardToBoards,
+  onOpenFontSelector,
   onSignOut,
 }: {
   card: Card;
+  boardId: string;
   boardTitle: string;
   isClients?: boolean;
   columnTitle: string;
@@ -1199,6 +1226,9 @@ function TaskDetailsPage({
   boardVisibility: VisibilityConfig;
   columnMeta?: ColumnMeta;
   onUpdateCardVisibility?: (nextVis: VisibilityConfig, notifyUsers?: boolean) => void;
+  allBoards?: FirestoreBoardRecord[];
+  onSyncCardToBoards?: (desiredBoardIds: string[]) => Promise<void>;
+  onOpenFontSelector?: () => void;
   onSignOut: () => void;
 }) {
   const [editTitle, setEditTitle] = useState(card.title);
@@ -1216,6 +1246,9 @@ function TaskDetailsPage({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isPageDragOver, setIsPageDragOver] = useState(false);
   const [showVisibilityModal, setShowVisibilityModal] = useState(false);
+  const [syncBoardIds, setSyncBoardIds] = useState<string[]>([boardId]);
+  const [isSyncingBoards, setIsSyncingBoards] = useState(false);
+  const [syncSavedMsg, setSyncSavedMsg] = useState(false);
 
   const canEdit = isAdmin || permissions.canEditCards;
   const canCreate = isAdmin || permissions.canCreateCards;
@@ -1238,8 +1271,10 @@ function TaskDetailsPage({
     setEditPhone(card.clientPhone || '');
     setEditDesc(card.description || '');
     setPhoneSaved(false);
+    setSyncBoardIds([boardId]);
+    setSyncSavedMsg(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [card.id, card.clientPhone]);
+  }, [card.id, card.clientPhone, boardId]);
 
   const handleCopyClientField = (value: string, field: 'code' | 'phone') => {
     if (!value) return;
@@ -1436,8 +1471,8 @@ function TaskDetailsPage({
         )}
       </AnimatePresence>
 
-      {/* Top Bar with Breadcrumbs & Actions */}
-      <header className="sticky top-0 z-40 bg-[#252525] border-b border-[#363636] px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
+      {/* Top Bar with Breadcrumbs & Actions (Desktop/Tablet only - Mobile relies on bottom navigation) */}
+      <header className="hidden md:flex sticky top-0 z-40 bg-[#252525] border-b border-[#363636] px-4 sm:px-8 py-3.5 items-center justify-between gap-4">
         {/* Left: Back button & Breadcrumb path */}
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -1503,6 +1538,16 @@ function TaskDetailsPage({
             </button>
           )}
 
+          {onOpenFontSelector && (
+            <button
+              type="button"
+              onClick={onOpenFontSelector}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] text-gray-200 hover:text-white text-xs transition-colors"
+              title="تغيير خط الواجهة (لحسابك فقط)"
+            >
+              <Type className="w-4 h-4 text-amber-400" />
+            </button>
+          )}
           <NotificationsBell
             notifications={notifications}
             isAdmin={isAdmin}
@@ -1519,7 +1564,7 @@ function TaskDetailsPage({
       </header>
 
       {/* Main Page Workspace */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 pb-24 md:pb-8">
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8 items-start">
           {/* Main Content Area */}
           <div className="space-y-6">
@@ -1582,22 +1627,44 @@ function TaskDetailsPage({
 
             {/* Title Section */}
             <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6">
-              <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-gray-400">
-                <span className="px-2 py-0.5 rounded-md bg-[#333333] border border-[#444444] text-gray-200">
-                  {columnTitle}
-                </span>
-                {path.length > 1 && (
-                  <span className="text-blue-400 flex items-center gap-1 font-medium">
-                    <FolderTree className="w-3.5 h-3.5" />
-                    كارت فرعي مستوى {path.length}
+              <div className="flex items-center justify-between gap-2 mb-2 text-xs font-semibold text-gray-400 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#333333] hover:bg-[#3E3E3E] border border-[#484848] text-blue-300 font-bold"
+                  >
+                    <ArrowRight className="w-3.5 h-3.5" />
+                    <span>رجوع</span>
+                  </button>
+                  <span className="px-2 py-0.5 rounded-md bg-[#333333] border border-[#444444] text-gray-200">
+                    {columnTitle}
                   </span>
-                )}
-                {card.completed && (
-                  <span className="text-emerald-400 flex items-center gap-1 mr-auto font-medium">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    مكتمل
-                  </span>
-                )}
+                  {path.length > 1 && (
+                    <span className="text-blue-400 flex items-center gap-1 font-medium">
+                      <FolderTree className="w-3.5 h-3.5" />
+                      كارت فرعي مستوى {path.length}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {card.completed && (
+                    <span className="text-emerald-400 flex items-center gap-1 font-medium">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      مكتمل
+                    </span>
+                  )}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={onDeleteCard}
+                      className="md:hidden p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15 border border-rose-500/30"
+                      title="حذف المهمة"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-start gap-3">
@@ -2045,19 +2112,85 @@ function TaskDetailsPage({
               <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
                 القائمة الحالية
               </h4>
-              <select
+              <SmoothDropdown
                 value={allColumns.find((c) => c.title === columnTitle)?.id || ''}
                 disabled={!canMove}
-                onChange={(e) => onMoveToColumn(e.target.value)}
-                className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500 disabled:opacity-60"
-              >
-                {allColumns.map((col) => (
-                  <option key={col.id} value={col.id} className="bg-[#262626]">
-                    {col.title}
-                  </option>
-                ))}
-              </select>
+                onChange={onMoveToColumn}
+                options={allColumns.map((col) => ({
+                  value: col.id,
+                  label: col.title,
+                }))}
+              />
             </div>
+
+            {/* Admin Multi-Board Presence Sync */}
+            {isAdmin && path.length === 1 && allBoards && allBoards.length > 1 && onSyncCardToBoards && (
+              <div className="bg-[#262626] border border-blue-500/30 rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-blue-300 flex items-center gap-1.5">
+                    <SyncIcon className="w-3.5 h-3.5" />
+                    <span>الظهور والمزامنة عبر اللوحات</span>
+                  </h4>
+                  {card.syncId && (
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-blue-300">
+                      متزامن
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-gray-400 leading-relaxed">
+                  اختر لوحة واحدة أو أكثر لإظهار هذا الكارت الأب فيها ومزامنة تعديلاته تلقائياً.
+                </p>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto scrollbar-thin">
+                  {allBoards.map((b) => {
+                    const checked = syncBoardIds.includes(b.id);
+                    const isCurrent = b.id === boardId;
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        disabled={isCurrent}
+                        onClick={() =>
+                          setSyncBoardIds((prev) =>
+                            prev.includes(b.id)
+                              ? prev.filter((id) => id !== b.id || id === boardId)
+                              : [...prev, b.id]
+                          )
+                        }
+                        className={`w-full px-3 py-2 rounded-xl border text-xs flex items-center justify-between transition-colors ${
+                          checked
+                            ? 'bg-blue-600/15 border-blue-500/50 text-white font-semibold'
+                            : 'bg-[#1C1C1C] border-[#363636] text-gray-400 hover:text-white'
+                        } ${isCurrent ? 'opacity-80 cursor-default' : ''}`}
+                      >
+                        <span className="truncate">
+                          {b.title} {isCurrent ? '(الحالية)' : ''}
+                        </span>
+                        {checked && <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  disabled={isSyncingBoards}
+                  onClick={async () => {
+                    setIsSyncingBoards(true);
+                    setSyncSavedMsg(false);
+                    try {
+                      await onSyncCardToBoards(syncBoardIds);
+                      setSyncSavedMsg(true);
+                      window.setTimeout(() => setSyncSavedMsg(false), 2000);
+                    } finally {
+                      setIsSyncingBoards(false);
+                    }
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-blue-600/25 hover:bg-blue-600/35 border border-blue-500/45 text-blue-200 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {isSyncingBoards ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <SyncIcon className="w-3.5 h-3.5" />}
+                  <span>{syncSavedMsg ? 'تمت المزامنة بنجاح!' : 'تحديث الظهور في اللوحات'}</span>
+                </button>
+              </div>
+            )}
 
             {/* Admin Card Visibility Control */}
             {isAdmin && path.length === 1 && onUpdateCardVisibility && (
@@ -2333,6 +2466,7 @@ function TaskDetailsPage({
           isOpen={true}
           targetType="card"
           targetTitle={card.title}
+          boardId={boardId}
           initialVisibility={{
             visibilityMode: card.visibilityMode === 'restricted' ? 'restricted' : 'system',
             allowedDepartmentIds: card.allowedDepartmentIds || [],
@@ -2495,7 +2629,17 @@ function SortableCard({
           className="overflow-hidden pt-0.5 -mt-0.5"
         >
           <div
-            className={`board-card p-3.5 group relative cursor-pointer select-none ${
+            className={`board-card p-3.5 group relative cursor-pointer select-none border-r-4 ${
+              card.completed
+                ? 'border-r-emerald-500/80'
+                : card.priority === 'high'
+                ? 'border-r-rose-500'
+                : card.priority === 'medium'
+                ? 'border-r-amber-500'
+                : subStats.total > 0
+                ? 'border-r-blue-500'
+                : 'border-r-[#4A4A4A]'
+            } ${
               isFileDragOver ? 'ring-2 ring-blue-500 border-blue-400 bg-[#383838]' : ''
             }`}
             onClick={handleCardClick}
@@ -2683,6 +2827,13 @@ function SortableCard({
                     );
                   })()}
 
+                  {card.syncId && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-cyan-300 bg-cyan-500/15 border border-cyan-500/35 px-1.5 py-0.5 rounded">
+                      <SyncIcon className="w-2.5 h-2.5" />
+                      متزامن
+                    </span>
+                  )}
+
                   {/* Sub-cards badge with toggle */}
                   {subStats.total > 0 && (
                     <button
@@ -2707,10 +2858,22 @@ function SortableCard({
                     </button>
                   )}
                 </div>
+
+                {/* Progress Bar for Parent Cards with subtasks */}
+                {subStats.total > 0 && (
+                  <div className="mt-2 h-1.5 w-full bg-[#1C1C1C] rounded-full overflow-hidden border border-[#383838]">
+                    <div
+                      className={`h-full transition-all duration-300 rounded-full ${
+                        subStats.progress === 100 ? 'bg-emerald-500' : 'bg-blue-500'
+                      }`}
+                      style={{ width: `${subStats.progress}%` }}
+                    />
+                  </div>
+                )}
               </div>
 
-              {/* Quick Action Buttons on Hover */}
-              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+              {/* Quick Action Buttons on Hover / Mobile */}
+              <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                 {isAdmin && onOpenVisibility && (
                   <button
                     onClick={(e) => {
@@ -3410,6 +3573,8 @@ function BoardView({
   users,
   notifications,
   onOpenUsersBoard,
+  onOpenFontSelector,
+  onOpenParentCardModal,
   onSignOut,
 }: {
   board: Board;
@@ -3433,6 +3598,8 @@ function BoardView({
   users: ManagedUserRecord[];
   notifications: NotificationRecord[];
   onOpenUsersBoard: () => void;
+  onOpenFontSelector?: () => void;
+  onOpenParentCardModal?: () => void;
   onSignOut: () => void;
 }) {
   const [activeCard, setActiveCard] = useState<Card | null>(null);
@@ -3839,8 +4006,8 @@ function BoardView({
 
   return (
     <div className="h-screen flex flex-col trello-board-bg overflow-hidden text-white">
-      {/* Top Header */}
-      <div className="bg-[#242424] border-b border-[#333333] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">
+      {/* Top Header (Desktop/Tablet only - Mobile relies on bottom navigation) */}
+      <header className="hidden md:flex bg-[#242424] border-b border-[#333333] px-4 sm:px-5 py-3.5 items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
@@ -3911,6 +4078,17 @@ function BoardView({
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
+          {isAdmin && onOpenParentCardModal && (
+            <button
+              onClick={onOpenParentCardModal}
+              className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm text-white bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-xl font-bold transition-colors shadow-sm"
+              title="إضافة كارت أب متقدم وتعميمه"
+            >
+              <FolderTree className="w-4 h-4" />
+              <span className="hidden md:inline">كارت أب</span>
+            </button>
+          )}
+
           {isAdmin && (
             <button
               onClick={() => setVisibilityTarget({ type: 'board' })}
@@ -3925,7 +4103,7 @@ function BoardView({
           {isAdmin && (
             <button
               onClick={onOpenUsersBoard}
-              className="flex items-center gap-1.5 text-xs sm:text-sm text-blue-200 hover:text-white bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 px-3 py-1.5 rounded-xl transition-colors"
+              className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm text-blue-200 hover:text-white bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 px-3 py-1.5 rounded-xl transition-colors"
               title="بورد المستخدمين والأقسام"
             >
               <Users className="w-4 h-4 text-blue-300" />
@@ -3935,16 +4113,27 @@ function BoardView({
 
           <button
             onClick={() => setShowBoardSwitcher(true)}
-            className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3 py-1.5 rounded-xl transition-colors"
+            className="hidden sm:flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3 py-1.5 rounded-xl transition-colors"
             title="التنقل بين البوردات"
           >
             <ArrowLeftRight className="w-4 h-4 text-blue-400" />
             <span className="hidden lg:inline">البوردات</span>
           </button>
 
+          {onOpenFontSelector && (
+            <button
+              type="button"
+              onClick={onOpenFontSelector}
+              className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3 py-1.5 rounded-xl transition-colors"
+              title="تغيير خط الواجهة (لحسابك فقط)"
+            >
+              <Type className="w-4 h-4 text-amber-400" />
+            </button>
+          )}
+
           <button
             onClick={() => setShowImgbbSettings(true)}
-            className="flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3 py-1.5 rounded-xl transition-colors"
+            className="hidden sm:flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3 py-1.5 rounded-xl transition-colors"
             title="إعدادات رفع الصور"
           >
             <ImagePlus className="w-4 h-4 text-emerald-400" />
@@ -3963,34 +4152,45 @@ function BoardView({
             onSignOut={onSignOut}
           />
         </div>
-      </div>
+      </header>
 
-      {isClients && (
-        <div className="sm:hidden bg-[#242424] border-b border-[#333333] px-4 py-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={clientSearch}
-              onChange={(e) => setClientSearch(e.target.value)}
-              placeholder="بحث بالاسم، التليفون، أو الكود..."
-              className="w-full pr-8 pl-7 py-1.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500"
-            />
-            {clientSearch && (
+      {/* Board Columns Area */}
+      <div className="flex-1 overflow-x-auto p-4 sm:p-6 pb-24 md:pb-6">
+        {(isClients || isAdmin) && (
+          <div className="md:hidden mb-3 flex items-center gap-2">
+            {isClients && (
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={clientSearch}
+                  onChange={(e) => setClientSearch(e.target.value)}
+                  placeholder="بحث بالاسم، التليفون، أو الكود..."
+                  className="w-full pr-8 pl-7 py-2 bg-[#1F1F1F] border border-[#3E3E3E] rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500"
+                />
+                {clientSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setClientSearch('')}
+                    className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+            {isAdmin && (
               <button
                 type="button"
-                onClick={() => setClientSearch('')}
-                className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                onClick={() => setVisibilityTarget({ type: 'board' })}
+                className="flex items-center gap-1.5 text-xs text-purple-200 bg-purple-500/15 border border-purple-500/40 px-3 py-2 rounded-xl shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <Eye className="w-3.5 h-3.5 text-purple-300" />
+                <span>صلاحيات البورد</span>
               </button>
             )}
           </div>
-        </div>
-      )}
-
-      {/* Board Columns Area */}
-      <div className="flex-1 overflow-x-auto p-4 sm:p-6">
+        )}
         <DndContext
           sensors={sensors}
           collisionDetection={collisionDetectionStrategy}
@@ -4137,6 +4337,7 @@ function BoardView({
               ? visibilityTarget.column.title
               : visibilityTarget.card.title
           }
+          boardId={board.id}
           initialVisibility={
             visibilityTarget.type === 'board'
               ? boardVisibility
@@ -4220,6 +4421,9 @@ function HomeScreen({
   users,
   notifications,
   onOpenUsersBoard,
+  onOpenFontSelector,
+  onOpenParentCardModal,
+  onPurgeExceptClients,
   onSignOut,
 }: {
   boards: Board[];
@@ -4238,10 +4442,15 @@ function HomeScreen({
   users: ManagedUserRecord[];
   notifications: NotificationRecord[];
   onOpenUsersBoard: () => void;
+  onOpenFontSelector: () => void;
+  onOpenParentCardModal?: () => void;
+  onPurgeExceptClients?: () => Promise<void>;
   onSignOut: () => void;
 }) {
   const [isCreating, setIsCreating] = useState(false);
   const [newBoardTitle, setNewBoardTitle] = useState('');
+  const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
+  const [isPurging, setIsPurging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -4258,10 +4467,12 @@ function HomeScreen({
     }
   };
 
+  const hasExtraBoards = boards.some((b) => !isClientsBoard(b));
+
   return (
     <div className="min-h-screen bg-transparent text-white">
-      {/* Header */}
-      <header className="bg-[#242424] border-b border-[#333333]">
+      {/* Header (Desktop/Tablet only - Mobile relies on bottom navigation) */}
+      <header className="hidden md:block bg-[#242424] border-b border-[#333333]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="bg-blue-600 p-2.5 rounded-xl text-white flex-shrink-0">
@@ -4278,10 +4489,41 @@ function HomeScreen({
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={onOpenFontSelector}
+              className="hidden sm:flex bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] text-gray-200 px-3 py-2 rounded-xl text-xs font-medium transition-colors items-center gap-1.5"
+              title="تغيير خط الموقع لحسابك فقط"
+            >
+              <Type className="w-4 h-4 text-amber-400" />
+              <span className="hidden md:inline">الخط</span>
+            </button>
+            {isAdmin && hasExtraBoards && onPurgeExceptClients && (
+              <button
+                type="button"
+                onClick={() => setShowPurgeConfirm(true)}
+                className="bg-rose-950/50 hover:bg-rose-900/70 border border-rose-500/40 text-rose-300 px-3 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5"
+                title="حذف كل اللوحات ما عدا لوحة العملاء (للمدير والسيلز فقط)"
+              >
+                <Trash2 className="w-4 h-4 text-rose-400" />
+                <span className="hidden lg:inline">حذف كل اللوحات ما عدا العملاء</span>
+                <span className="lg:hidden">تنظيف اللوحات</span>
+              </button>
+            )}
+            {isAdmin && boards.length > 0 && onOpenParentCardModal && (
+              <button
+                type="button"
+                onClick={onOpenParentCardModal}
+                className="hidden sm:flex bg-[#303030] hover:bg-[#3A3A3A] border border-emerald-500/40 text-emerald-200 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors items-center gap-1.5"
+              >
+                <FolderTree className="w-4 h-4 text-emerald-400" />
+                <span className="hidden md:inline">كارت أب</span>
+              </button>
+            )}
             {isAdmin && (
               <button
                 onClick={onOpenUsersBoard}
-                className="bg-[#303030] hover:bg-[#3A3A3A] border border-blue-500/40 text-blue-200 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors flex items-center gap-2"
+                className="hidden sm:flex bg-[#303030] hover:bg-[#3A3A3A] border border-blue-500/40 text-blue-200 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors items-center gap-2"
               >
                 <Users className="w-4 h-4 text-blue-400" />
                 <span className="hidden sm:inline">بورد المستخدمين والأقسام</span>
@@ -4312,8 +4554,88 @@ function HomeScreen({
         </div>
       </header>
 
+      {/* Confirm Purge All Except Clients Modal */}
+      <AnimatePresence>
+        {showPurgeConfirm && onPurgeExceptClients && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => !isPurging && setShowPurgeConfirm(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#222222] border-2 border-rose-500/50 rounded-2xl w-[440px] max-w-[95vw] p-6 space-y-4 text-center"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-bold text-white">
+                حذف كل اللوحات ما عدا لوحة العملاء
+              </h3>
+              <p className="text-xs text-gray-300 leading-relaxed bg-[#1A1A1A] p-3.5 rounded-xl border border-[#383838] text-right">
+                سيتم حذف كافة اللوحات الأخرى وكروت المهام الموجودة بها نهائياً من قاعدة البيانات، مع الإبقاء على <strong>لوحة العملاء فقط</strong> وجعلها ظاهرة للمدير وفريق المبيعات (السيلز) فقط.
+              </p>
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={isPurging}
+                  onClick={async () => {
+                    setIsPurging(true);
+                    try {
+                      await onPurgeExceptClients();
+                      setShowPurgeConfirm(false);
+                    } finally {
+                      setIsPurging(false);
+                    }
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  {isPurging ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                  <span>تأكيد الحذف الآن</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isPurging}
+                  onClick={() => setShowPurgeConfirm(false)}
+                  className="px-5 py-2.5 rounded-xl border border-[#444444] text-xs text-gray-300 hover:bg-[#2E2E2E]"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24 md:pb-8">
+        {isAdmin && (
+          <div className="md:hidden flex flex-wrap items-center gap-2 mb-5">
+            <button
+              type="button"
+              onClick={() => setIsCreating(true)}
+              className="flex-1 bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              <span>لوحة جديدة</span>
+            </button>
+            {hasExtraBoards && onPurgeExceptClients && (
+              <button
+                type="button"
+                onClick={() => setShowPurgeConfirm(true)}
+                className="flex-1 bg-rose-950/60 hover:bg-rose-900/75 border border-rose-500/40 text-rose-300 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Trash2 className="w-4 h-4 text-rose-400" />
+                <span>حذف اللوحات ما عدا العملاء</span>
+              </button>
+            )}
+          </div>
+        )}
         {/* Optional One-Click Import Banner for Pre-existing Local Boards (Admin Only) */}
         <AnimatePresence initial={false}>
           {isAdmin && hasLocalBoardsToImport && (
@@ -4647,6 +4969,11 @@ function TaskFlowApp() {
   const [activeCardPath, setActiveCardPath] = useState<string[]>([]);
   const [showUsersBoard, setShowUsersBoard] = useState(false);
 
+  const [currentFontId, setCurrentFontId] = useState<string>(() => getUserFontPreference());
+  const [showFontModal, setShowFontModal] = useState(false);
+  const [showParentCardModal, setShowParentCardModal] = useState(false);
+  const [showMobileBoardsModal, setShowMobileBoardsModal] = useState(false);
+
   const [hasLocalBoardsToImport, setHasLocalBoardsToImport] = useState(false);
   const [isImportingLocal, setIsImportingLocal] = useState(false);
   const [asyncError, setAsyncError] = useState<Error | null>(null);
@@ -4709,6 +5036,13 @@ function TaskFlowApp() {
   const isAdmin = Boolean(session?.isAdmin);
   const isActiveMember = Boolean(firebaseUser && currentProfile && currentProfile.active);
 
+  // 0b. Apply per-user font preference whenever the logged-in user changes
+  useEffect(() => {
+    const pref = getUserFontPreference(firebaseUser?.uid);
+    setCurrentFontId(pref);
+    applyFontToDOM(pref);
+  }, [firebaseUser?.uid]);
+
   // 1. Check for pre-existing local boards on mount
   useEffect(() => {
     const migrated = localStorage.getItem('taskflow-migrated-workspace');
@@ -4760,11 +5094,11 @@ function TaskFlowApp() {
     return unsub;
   }, [firebaseUser, isActiveMember, isAdmin]);
 
-  // 3b. Auto-ensure fixed Clients board ("العملاء") and all workspace boards exist for Admin
+  // 3b. Auto-ensure fixed Clients board ("العملاء") exists for Admin & Sales
   useEffect(() => {
     if (!firebaseUser || !isActiveMember || !isAdmin || !boardsLoaded || !managedUsersLoaded) return;
-    const hasAllWorkspaceBoards = firestoreBoards.length >= 4;
-    if (hasAllWorkspaceBoards || ensuringClientsBoardRef.current) return;
+    const hasClientsBoard = firestoreBoards.some((b) => isClientsBoard(b));
+    if (hasClientsBoard || ensuringClientsBoardRef.current) return;
     ensuringClientsBoardRef.current = true;
     void ensureFixedClientsBoardInFirestore(managedUsers)
       .catch((err) => setAsyncError(err instanceof Error ? err : new Error(String(err))))
@@ -4944,9 +5278,57 @@ function TaskFlowApp() {
       colMeta,
       cardVis,
       managedUsers,
-      firebaseUser?.uid
+      firebaseUser?.uid,
+      boardId
     );
     runFirestoreOp(createCardInFirestore(boardId, columnId, order, card, visibleTo));
+  };
+
+  const handleCreateParentCardSubmit = async (data: ParentCardModalData) => {
+    const now = new Date().toISOString();
+    const subCards: Card[] = data.subTasks.map((t) => ({
+      id: uuidv4(),
+      title: t,
+      subCards: [],
+      checklist: [],
+      completed: false,
+      createdAt: now,
+    }));
+
+    const existingClientsCards =
+      activeBoard && isClientsBoard(activeBoard)
+        ? activeBoard.columns.flatMap((c) => c.cards)
+        : [];
+    const includesClients = data.targetBoardIds.includes(FIXED_CLIENTS_BOARD_ID);
+
+    const parentCard: Card = {
+      id: uuidv4(),
+      title: data.title,
+      description: data.description || undefined,
+      priority: data.priority,
+      ...(includesClients
+        ? {
+            clientCode: generateNextClientCode(existingClientsCards),
+            ...(data.clientPhone ? { clientPhone: data.clientPhone } : {}),
+          }
+        : {}),
+      subCards,
+      checklist: [],
+      completed: false,
+      visibilityMode: data.visibilityMode,
+      allowedDepartmentIds: data.allowedDepartmentIds,
+      deniedDepartmentIds: [],
+      allowedUserIds: data.allowedUserIds,
+      deniedUserIds: data.deniedUserIds,
+      createdAt: now,
+    };
+
+    await createCardWithMultiBoardSync(
+      data.targetBoardIds,
+      parentCard,
+      firestoreBoards,
+      managedUsers
+    );
   };
 
   const handleUpdateCardVisibility = async (
@@ -4972,7 +5354,8 @@ function TaskFlowApp() {
       colMeta,
       nextVis,
       managedUsers,
-      firebaseUser?.uid
+      firebaseUser?.uid,
+      boardId
     );
     await updateCardVisibilityInFirestore(boardId, cardId, nextVis, visibleTo);
 
@@ -5137,7 +5520,12 @@ function TaskFlowApp() {
       );
     }
 
-    const activePermissions = currentProfile.permissions;
+    const activeBoardPerm = activeBoard ? getUserBoardPermission(currentProfile, activeBoard.id) : 'none';
+    const activePermissions: UserPermissions = isAdmin
+      ? currentProfile.permissions
+      : activeBoardPerm === 'view' || (activeBoard && activeBoardPerm === 'none')
+      ? { canCreateCards: false, canEditCards: false, canMoveCards: false, canDeleteCards: false }
+      : currentProfile.permissions;
 
     // If a card is open in the dedicated page:
     if (activeBoard && activeCardPath.length > 0) {
@@ -5159,23 +5547,36 @@ function TaskFlowApp() {
           : EMPTY_VISIBILITY;
         const colMeta = activeFirestoreBoard?.columns.find((c) => c.id === loc.columnId);
 
+        const persistRootUpdate = (updates: Partial<Card>) => {
+          if (rootCard.syncId) {
+            runFirestoreOp(
+              updateCardAndSyncSiblingsInFirestore(
+                activeBoard.id,
+                rootCard.id,
+                updates,
+                rootCard,
+                firestoreBoards
+              )
+            );
+          } else {
+            runFirestoreOp(updateCardInFirestore(activeBoard.id, rootCard.id, updates));
+          }
+        };
+
         return (
           <TaskDetailsPage
             card={loc.card}
+            boardId={activeBoard.id}
             boardTitle={activeBoard.title}
             isClients={isClientsBoard(activeBoard)}
             columnTitle={loc.columnTitle}
             path={loc.path}
             onUpdateCard={(updates) => {
               if (isRootCard) {
-                runFirestoreOp(updateCardInFirestore(activeBoard.id, rootCard.id, updates));
+                persistRootUpdate(updates);
               } else {
                 const updatedRoot = updateCardInCards([rootCard], loc.card.id, updates)[0];
-                runFirestoreOp(
-                  updateCardInFirestore(activeBoard.id, rootCard.id, {
-                    subCards: updatedRoot.subCards || [],
-                  })
-                );
+                persistRootUpdate({ subCards: updatedRoot.subCards || [] });
               }
             }}
             onAddSubCard={(parentId, title) => {
@@ -5188,22 +5589,14 @@ function TaskFlowApp() {
                 createdAt: new Date().toISOString(),
               };
               const updatedRoot = addSubCardToCards([rootCard], parentId, newSub)[0];
-              runFirestoreOp(
-                updateCardInFirestore(activeBoard.id, rootCard.id, {
-                  subCards: updatedRoot.subCards || [],
-                })
-              );
+              persistRootUpdate({ subCards: updatedRoot.subCards || [] });
             }}
             onDeleteCard={() => {
               if (isRootCard) {
                 runFirestoreOp(deleteCardFromFirestore(activeBoard.id, rootCard.id));
               } else {
                 const updatedRoot = deleteCardFromCards([rootCard], loc.card.id)[0];
-                runFirestoreOp(
-                  updateCardInFirestore(activeBoard.id, rootCard.id, {
-                    subCards: updatedRoot.subCards || [],
-                  })
-                );
+                persistRootUpdate({ subCards: updatedRoot.subCards || [] });
               }
               setActiveCardPath((prev) => prev.slice(0, -1));
             }}
@@ -5237,6 +5630,17 @@ function TaskFlowApp() {
             notifications={notifications}
             boardVisibility={boardVis}
             columnMeta={colMeta}
+            allBoards={firestoreBoards}
+            onSyncCardToBoards={async (desiredBoardIds) => {
+              await syncCardToBoards(
+                rootCard,
+                activeBoard.id,
+                desiredBoardIds,
+                firestoreBoards,
+                managedUsers
+              );
+            }}
+            onOpenFontSelector={() => setShowFontModal(true)}
             onUpdateCardVisibility={(nextVis, notify) =>
               runFirestoreOp(
                 handleUpdateCardVisibility(activeBoard.id, rootCard.id, nextVis, loc.columnId, notify)
@@ -5269,7 +5673,21 @@ function TaskFlowApp() {
           }}
           onCreateCard={handleCreateCardWithVisibility}
           onUpdateCard={(boardId, cardId, updates) => {
-            runFirestoreOp(updateCardInFirestore(boardId, cardId, updates));
+            const existingLoc = findCardInBoard(activeBoard, cardId);
+            const targetCard = existingLoc?.card;
+            if (targetCard?.syncId) {
+              runFirestoreOp(
+                updateCardAndSyncSiblingsInFirestore(
+                  boardId,
+                  cardId,
+                  updates,
+                  targetCard,
+                  firestoreBoards
+                )
+              );
+            } else {
+              runFirestoreOp(updateCardInFirestore(boardId, cardId, updates));
+            }
           }}
           onDeleteCard={(boardId, cardId) => {
             runFirestoreOp(deleteCardFromFirestore(boardId, cardId));
@@ -5301,7 +5719,8 @@ function TaskFlowApp() {
               targetCol,
               cardVis,
               managedUsers,
-              firebaseUser.uid
+              firebaseUser.uid,
+              targetBoardId
             );
             runFirestoreOp(
               moveCardAcrossBoardsInFirestore(
@@ -5332,6 +5751,8 @@ function TaskFlowApp() {
           users={managedUsers}
           notifications={notifications}
           onOpenUsersBoard={() => setShowUsersBoard(true)}
+          onOpenFontSelector={() => setShowFontModal(true)}
+          onOpenParentCardModal={() => setShowParentCardModal(true)}
           onSignOut={handleSignOut}
         />
       );
@@ -5359,6 +5780,13 @@ function TaskFlowApp() {
         users={managedUsers}
         notifications={notifications}
         onOpenUsersBoard={() => setShowUsersBoard(true)}
+        onOpenFontSelector={() => setShowFontModal(true)}
+        onOpenParentCardModal={() => setShowParentCardModal(true)}
+        onPurgeExceptClients={async () => {
+          await purgeAllBoardsExceptClients(managedUsers);
+          setActiveBoardId(null);
+          setActiveCardPath([]);
+        }}
         onSignOut={handleSignOut}
       />
     );
@@ -5383,6 +5811,14 @@ function TaskFlowApp() {
     ? `board-${activeBoard.id}`
     : 'home';
 
+  const currentNavView: 'home' | 'board' | 'task' | 'users' = showUsersBoard
+    ? 'users'
+    : activeTaskLoc
+    ? 'task'
+    : activeBoard
+    ? 'board'
+    : 'home';
+
   return (
     <>
       <div className="fixed inset-0 z-0 pointer-events-none uiverse-dot-pattern-bg" />
@@ -5398,6 +5834,83 @@ function TaskFlowApp() {
             {renderContent()}
           </motion.div>
         </AnimatePresence>
+
+        {firebaseUser && isActiveMember && boardsLoaded && (
+          <MobileBottomNav
+            currentView={currentNavView}
+            onNavigateHome={() => {
+              setShowUsersBoard(false);
+              setShowMobileBoardsModal(false);
+              setActiveBoardId(null);
+              setActiveCardPath([]);
+            }}
+            onOpenBoardsSwitcher={() => {
+              setShowUsersBoard(false);
+              setShowMobileBoardsModal(true);
+            }}
+            onOpenAddParentCard={
+              isAdmin && firestoreBoards.length > 0
+                ? () => {
+                    setShowUsersBoard(false);
+                    setShowParentCardModal(true);
+                  }
+                : undefined
+            }
+            onOpenFontSelector={() => setShowFontModal(true)}
+            onOpenUsersBoard={
+              isAdmin
+                ? () => {
+                    setShowMobileBoardsModal(false);
+                    setShowUsersBoard((prev) => !prev);
+                  }
+                : undefined
+            }
+            onBackFromTask={
+              activeTaskLoc
+                ? () => setActiveCardPath((prev) => prev.slice(0, -1))
+                : undefined
+            }
+            onSignOut={handleSignOut}
+            isAdmin={isAdmin}
+            activeBoardTitle={activeBoard?.title}
+          />
+        )}
+
+        <FontSelectorModal
+          isOpen={showFontModal}
+          onClose={() => setShowFontModal(false)}
+          currentFontId={currentFontId}
+          userUid={firebaseUser?.uid}
+          onFontChanged={(fontId) => setCurrentFontId(fontId)}
+        />
+
+        {isAdmin && firestoreBoards.length > 0 && (
+          <ParentCardModal
+            isOpen={showParentCardModal}
+            onClose={() => setShowParentCardModal(false)}
+            currentBoardId={activeBoard?.id}
+            boards={firestoreBoards}
+            users={managedUsers}
+            departments={departments}
+            isClients={activeBoard ? isClientsBoard(activeBoard) : false}
+            onSubmit={handleCreateParentCardSubmit}
+          />
+        )}
+
+        <BoardSwitcherModal
+          isOpen={showMobileBoardsModal}
+          boards={boards}
+          currentBoardId={activeBoard?.id || ''}
+          onSelectBoard={(id) => {
+            setActiveBoardId(id);
+            setActiveCardPath([]);
+          }}
+          onGoHome={() => {
+            setActiveBoardId(null);
+            setActiveCardPath([]);
+          }}
+          onClose={() => setShowMobileBoardsModal(false)}
+        />
 
         {isAdmin && currentProfile && (
           <UsersBoardModal

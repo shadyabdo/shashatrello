@@ -141,6 +141,7 @@ export const BOOTSTRAP_ADMIN_EMAILS = [
   'shadyfirebase@gmail.com',
   'yasreb2465@gmail.com',
   'qwertyuiop88vm@gmail.com',
+  'odinwalvaradok@gmail.com',
 ] as const;
 
 export function isBootstrappedAdminEmail(email?: string | null): boolean {
@@ -589,26 +590,24 @@ export function canUserSeeBoard(
   if (!user.active) return false;
   if (user.role === 'admin') return true;
 
-  // Specific rule for Clients board:
+  if (boardVis.deniedUserIds.includes(user.uid)) return false;
+  if (user.departmentIds.some((d) => boardVis.deniedDepartmentIds.includes(d))) return false;
+
+  // Specific rule for Clients board: visible ONLY to Admin and Sales (dept-sales) or explicitly granted access
   if (boardId === FIXED_CLIENTS_BOARD_ID) {
     const isSales = user.departmentIds.some(
       (d) => d === 'dept-sales' || d.toLowerCase().includes('sale') || d.toLowerCase().includes('مبيع')
     );
     const explicitAccess = user.boardAccess?.[boardId];
-    if (!isSales && !explicitAccess) {
-      return false;
-    }
+    const allowedByUser = boardVis.allowedUserIds.includes(user.uid);
+    const allowedByDept = user.departmentIds.some((d) => boardVis.allowedDepartmentIds.includes(d));
+    return Boolean(isSales || explicitAccess || allowedByUser || allowedByDept);
   }
 
-  // If user has explicit boardAccess mapping configured:
-  if (user.boardAccess && Object.keys(user.boardAccess).length > 0) {
-    if (boardId) {
-      return Boolean(user.boardAccess[boardId]);
-    }
+  // If user has explicit boardAccess mapping configured for standard boards:
+  if (user.boardAccess && Object.keys(user.boardAccess).length > 0 && boardId) {
+    return Boolean(user.boardAccess[boardId]);
   }
-
-  if (boardVis.deniedUserIds.includes(user.uid)) return false;
-  if (user.departmentIds.some((d) => boardVis.deniedDepartmentIds.includes(d))) return false;
 
   if (boardVis.visibilityMode === 'restricted') {
     const allowedByUser = boardVis.allowedUserIds.includes(user.uid);
@@ -629,7 +628,7 @@ export function getUserBoardPermission(
     return user.boardAccess[boardId];
   }
 
-  // Clients board fallback
+  // Clients board fallback: Sales members get edit access; others get none unless explicitly granted above
   if (boardId === FIXED_CLIENTS_BOARD_ID) {
     const isSales = user.departmentIds.some(
       (d) => d === 'dept-sales' || d.toLowerCase().includes('sale') || d.toLowerCase().includes('مبيع')
@@ -670,12 +669,13 @@ export function canUserSeeCard(
   user: ManagedUserRecord,
   boardVis: VisibilityConfig,
   column: ColumnMeta | undefined,
-  cardVis: VisibilityConfig
+  cardVis: VisibilityConfig,
+  boardId?: string
 ): boolean {
   if (!user.active) return false;
   if (user.role === 'admin') return true;
 
-  if (!canUserSeeBoard(user, boardVis)) return false;
+  if (!canUserSeeBoard(user, boardVis, boardId)) return false;
   if (!canUserSeeColumn(user, column)) return false;
 
   if (cardVis.deniedUserIds.includes(user.uid)) return false;
@@ -707,10 +707,11 @@ export function computeCardVisibleTo(
   column: ColumnMeta | undefined,
   cardVis: VisibilityConfig,
   allUsers: ManagedUserRecord[],
-  fallbackUid?: string
+  fallbackUid?: string,
+  boardId?: string
 ): string[] {
   const uids = allUsers
-    .filter((u) => canUserSeeCard(u, boardVis, column, cardVis))
+    .filter((u) => canUserSeeCard(u, boardVis, column, cardVis, boardId))
     .map((u) => u.uid);
   if (fallbackUid && !uids.includes(fallbackUid) && !cardVis.deniedUserIds.includes(fallbackUid)) {
     uids.push(fallbackUid);
@@ -924,6 +925,7 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
             : 'member') as UserRole;
           const claimedDepts = sanitizeIdList(invData.departmentIds, 30);
           const claimedPerms = parsePermissions(invData.permissions);
+          const claimedBoardAccess = parseBoardAccess(invData.boardAccess);
 
           await setDoc(doc(db, 'managedUsers', user.uid), {
             uid: user.uid,
@@ -932,6 +934,7 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
             role: claimedRole,
             departmentIds: claimedDepts,
             permissions: claimedPerms,
+            boardAccess: claimedBoardAccess,
             active: true,
             inviteId: invDoc.id,
             createdAt: serverTimestamp(),
@@ -951,6 +954,7 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
             role: claimedRole,
             departmentIds: claimedDepts,
             permissions: claimedPerms,
+            boardAccess: claimedBoardAccess,
             active: true,
             createdAt: new Date().toISOString(),
           };
@@ -1598,7 +1602,7 @@ export async function syncWorkspaceVisibility(
         allowedUserIds: board.allowedUserIds,
         deniedUserIds: board.deniedUserIds,
       };
-      const boardVisibleTo = computeBoardVisibleTo(boardVis, allUsers);
+      const boardVisibleTo = computeBoardVisibleTo(boardVis, allUsers, undefined, board.id);
       await updateDoc(doc(db, 'boards', sanitizeId(board.id)), {
         visibilityMode: board.visibilityMode,
         allowedDepartmentIds: board.allowedDepartmentIds,
@@ -1618,7 +1622,7 @@ export async function syncWorkspaceVisibility(
           const data = d.data() as Record<string, unknown>;
           const cardVis = parseVisibility(data);
           const col = board.columns.find((c) => c.id === String(data.columnId || ''));
-          const visibleTo = computeCardVisibleTo(boardVis, col, cardVis, allUsers);
+          const visibleTo = computeCardVisibleTo(boardVis, col, cardVis, allUsers, undefined, board.id);
           batch.update(d.ref, {
             visibilityMode: cardVis.visibilityMode,
             allowedDepartmentIds: cardVis.allowedDepartmentIds,
@@ -1740,6 +1744,50 @@ export async function purgeAllBoardsExceptClients(
     return deletedBoardIds;
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+    return [];
+  }
+}
+
+/**
+ * Wipes ALL boards from Firestore completely (including the Clients board) and deletes all their cards.
+ * Also clears any legacy local storage boards so the user starts with a completely clean slate.
+ */
+export async function purgeAllWorkspaceBoards(
+  _allUsers: ManagedUserRecord[] = []
+): Promise<string[]> {
+  const path = 'boards';
+  try {
+    const boardsSnap = await getDocs(collection(db, 'boards'));
+    const deletedBoardIds: string[] = [];
+
+    for (const bDoc of boardsSnap.docs) {
+      // Delete all cards inside this board
+      const cardsSnap = await getDocs(
+        query(collection(db, 'boards', bDoc.id, 'cards'), limit(200))
+      );
+      if (!cardsSnap.empty) {
+        const cardsBatch = writeBatch(db);
+        cardsSnap.docs.forEach((c) => {
+          setLocalCardCover(c.id, undefined);
+          cardsBatch.delete(c.ref);
+        });
+        await cardsBatch.commit();
+      }
+      await deleteDoc(bDoc.ref);
+      deletedBoardIds.push(bDoc.id);
+    }
+
+    try {
+      localStorage.removeItem('trello-boards');
+      localStorage.setItem('taskflow-migrated-workspace', 'dismissed');
+    } catch {
+      // ignore
+    }
+
+    return deletedBoardIds;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    return [];
   }
 }
 
@@ -1753,7 +1801,7 @@ export async function createBoardInFirestore(
   const cleanBoardId = sanitizeId(boardId);
   const path = `boards/${cleanBoardId}`;
   const cleanColumns = columns.slice(0, BLUEPRINT_LIMITS.COLUMNS_MAX).map(sanitizeColumnMeta);
-  const visibleTo = computeBoardVisibleTo(visibility, allUsers, auth.currentUser?.uid);
+  const visibleTo = computeBoardVisibleTo(visibility, allUsers, auth.currentUser?.uid, cleanBoardId);
   try {
     await setDoc(doc(db, 'boards', cleanBoardId), {
       title: clampString(title || 'لوحة جديدة', BLUEPRINT_LIMITS.BOARD_TITLE_MAX) || 'لوحة جديدة',
@@ -1802,7 +1850,7 @@ export async function updateBoardMetaInFirestore(
     payload.allowedUserIds = sanitizeIdList(updates.visibility.allowedUserIds, 200);
     payload.deniedUserIds = sanitizeIdList(updates.visibility.deniedUserIds, 200);
     if (allUsers) {
-      payload.visibleTo = computeBoardVisibleTo(updates.visibility, allUsers, auth.currentUser?.uid);
+      payload.visibleTo = computeBoardVisibleTo(updates.visibility, allUsers, auth.currentUser?.uid, cleanBoardId);
     }
   }
   try {
@@ -1824,9 +1872,6 @@ export async function updateBoardMetaInFirestore(
 
 export async function deleteBoardFromFirestore(boardId: string): Promise<void> {
   const cleanBoardId = sanitizeId(boardId);
-  if (cleanBoardId === FIXED_CLIENTS_BOARD_ID) {
-    return;
-  }
   const path = `boards/${cleanBoardId}`;
   try {
     const cardsSnap = await getDocs(
@@ -1965,7 +2010,7 @@ export async function createCardWithMultiBoardSync(
       allowedUserIds: initialCard.allowedUserIds || [],
       deniedUserIds: initialCard.deniedUserIds || [],
     };
-    const visibleTo = computeCardVisibleTo(boardVis, chosenCol, cardVis, allUsers, auth.currentUser?.uid);
+    const visibleTo = computeCardVisibleTo(boardVis, chosenCol, cardVis, allUsers, auth.currentUser?.uid, bId);
 
     const cardCopy: CardModel = {
       ...initialCard,
@@ -2213,7 +2258,7 @@ export async function syncCardToBoards(
             allowedUserIds: currentCard.allowedUserIds || [],
             deniedUserIds: currentCard.deniedUserIds || [],
           };
-          const visibleTo = computeCardVisibleTo(boardVis, chosenCol, cardVis, allUsers, auth.currentUser?.uid);
+          const visibleTo = computeCardVisibleTo(boardVis, chosenCol, cardVis, allUsers, auth.currentUser?.uid, board.id);
           const replicaCard: CardModel = {
             ...currentCard,
             id: replicaId,
