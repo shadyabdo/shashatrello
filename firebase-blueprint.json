@@ -115,6 +115,10 @@
           "type": "object",
           "description": "Granular card permission flags {canCreateCards, canEditCards, canMoveCards, canDeleteCards}."
         },
+        "boardAccess": {
+          "type": "object",
+          "description": "Per-board access permission mapping (boardId -> 'edit' | 'view')."
+        },
         "active": {
           "type": "boolean",
           "description": "Whether account is active."
@@ -161,6 +165,10 @@
         },
         "permissions": {
           "type": "object"
+        },
+        "boardAccess": {
+          "type": "object",
+          "description": "Per-board access permission mapping (boardId -> 'edit' | 'view')."
         },
         "active": {
           "type": "boolean"
@@ -313,6 +321,13 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 300
+        },
+        "syncId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Shared synchronization ID to link card replicas across multiple boards."
         },
         "clientCode": {
           "type": "string",

@@ -132,7 +132,7 @@ service cloud.firestore {
 
     function isValidManagedUser(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'inviteId', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'boardAccess', 'inviteId', 'createdAt', 'updatedAt']) &&
              isValidId(data.uid) && data.uid == userId &&
              data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
@@ -140,6 +140,7 @@ service cloud.firestore {
              data.departmentIds is list && data.departmentIds.size() <= 30 &&
              (data.departmentIds.size() == 0 || data.departmentIds[0] is string) &&
              isValidPermissionsMap(data.permissions) &&
+             (!('boardAccess' in data) || data.boardAccess is map) &&
              data.active is bool &&
              (!('inviteId' in data) || isValidId(data.inviteId)) &&
              data.createdAt is timestamp &&
@@ -148,13 +149,14 @@ service cloud.firestore {
 
     function isValidUserInvite(data) {
       return data.keys().hasAll(['email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['email', 'displayName', 'role', 'departmentIds', 'permissions', 'active', 'boardAccess', 'createdBy', 'createdAt', 'updatedAt']) &&
              data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
              data.role in ['admin', 'manager', 'member', 'viewer'] &&
              data.departmentIds is list && data.departmentIds.size() <= 30 &&
              (data.departmentIds.size() == 0 || data.departmentIds[0] is string) &&
              isValidPermissionsMap(data.permissions) &&
+             (!('boardAccess' in data) || data.boardAccess is map) &&
              data.active is bool &&
              isValidId(data.createdBy) &&
              data.createdAt is timestamp &&
@@ -198,6 +200,7 @@ service cloud.firestore {
       return data.keys().hasAll(['boardId', 'columnId', 'order', 'title', 'checklist', 'subCards', 'completed', 'createdAt', 'updatedAt']) &&
              data.keys().hasOnly([
                'ownerId', 'boardId', 'columnId', 'order', 'title',
+               'syncId',
                'clientCode', 'clientPhone',
                'description', 'imageUrl', 'dueDate', 'priority',
                'checklist', 'subCards', 'completed',
@@ -210,6 +213,7 @@ service cloud.firestore {
              isValidId(data.columnId) &&
              data.order is number && data.order >= 0 && data.order <= 1000000 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+             (!('syncId' in data) || (data.syncId is string && data.syncId.size() >= 1 && data.syncId.size() <= 128 && data.syncId.matches('^[a-zA-Z0-9_\\-]+$'))) &&
              (!('clientCode' in data) || (data.clientCode is string && data.clientCode.size() >= 1 && data.clientCode.size() <= 32 && data.clientCode.matches('^[A-Z0-9\\-]+$'))) &&
              (!('clientPhone' in data) || (data.clientPhone is string && data.clientPhone.size() <= 32)) &&
              (!('description' in data) || (data.description is string && data.description.size() <= 10000)) &&
@@ -241,7 +245,7 @@ service cloud.firestore {
 
     function isCardContentUpdateAction() {
       return incoming().diff(existing()).affectedKeys().hasOnly([
-        'title', 'clientPhone', 'description', 'imageUrl', 'dueDate', 'priority', 'checklist', 'subCards', 'completed', 'updatedAt'
+        'title', 'syncId', 'clientPhone', 'description', 'imageUrl', 'dueDate', 'priority', 'checklist', 'subCards', 'completed', 'updatedAt'
       ]);
     }
 
@@ -327,7 +331,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt == request.time &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'displayName', 'email', 'role', 'departmentIds', 'permissions', 'active', 'updatedAt'
+                         'displayName', 'email', 'role', 'departmentIds', 'permissions', 'boardAccess', 'active', 'updatedAt'
                        ]);
       allow delete: if isAdmin() && isValidId(userId);
     }
@@ -349,7 +353,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt == request.time &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'displayName', 'email', 'role', 'departmentIds', 'permissions', 'active', 'updatedAt'
+                         'displayName', 'email', 'role', 'departmentIds', 'permissions', 'boardAccess', 'active', 'updatedAt'
                        ]);
       allow delete: if isValidId(inviteId) && (isAdmin() || (isSignedIn() && existing().email == request.auth.token.email));
     }

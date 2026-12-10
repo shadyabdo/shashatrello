@@ -292,6 +292,7 @@ export interface UserInviteRecord {
   role: UserRole;
   departmentIds: string[];
   permissions: UserPermissions;
+  boardAccess?: Record<string, BoardAccessType>;
   active: boolean;
   createdBy: string;
   createdAt: string;
@@ -335,6 +336,7 @@ export interface ChecklistItem {
 export interface CardModel extends Partial<VisibilityConfig> {
   id: string;
   title: string;
+  syncId?: string;
   clientCode?: string;
   clientPhone?: string;
   description?: string;
@@ -567,10 +569,43 @@ function parsePermissions(raw: unknown): UserPermissions {
   };
 }
 
+export function parseBoardAccess(raw: unknown): Record<string, BoardAccessType> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, BoardAccessType> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof k === 'string' && k.trim()) {
+      out[k.trim()] = v === 'view' ? 'view' : 'edit';
+    }
+  }
+  return out;
+}
+
 // ---- Visibility Computation Helpers (System / Department / Section / User) ----
-export function canUserSeeBoard(user: ManagedUserRecord, boardVis: VisibilityConfig): boolean {
+export function canUserSeeBoard(
+  user: ManagedUserRecord,
+  boardVis: VisibilityConfig,
+  boardId?: string
+): boolean {
   if (!user.active) return false;
   if (user.role === 'admin') return true;
+
+  // Specific rule for Clients board:
+  if (boardId === FIXED_CLIENTS_BOARD_ID) {
+    const isSales = user.departmentIds.some(
+      (d) => d === 'dept-sales' || d.toLowerCase().includes('sale') || d.toLowerCase().includes('مبيع')
+    );
+    const explicitAccess = user.boardAccess?.[boardId];
+    if (!isSales && !explicitAccess) {
+      return false;
+    }
+  }
+
+  // If user has explicit boardAccess mapping configured:
+  if (user.boardAccess && Object.keys(user.boardAccess).length > 0) {
+    if (boardId) {
+      return Boolean(user.boardAccess[boardId]);
+    }
+  }
 
   if (boardVis.deniedUserIds.includes(user.uid)) return false;
   if (user.departmentIds.some((d) => boardVis.deniedDepartmentIds.includes(d))) return false;
@@ -581,6 +616,28 @@ export function canUserSeeBoard(user: ManagedUserRecord, boardVis: VisibilityCon
     return allowedByUser || allowedByDept;
   }
   return true;
+}
+
+export function getUserBoardPermission(
+  user: ManagedUserRecord | null,
+  boardId: string
+): 'admin' | 'edit' | 'view' | 'none' {
+  if (!user || !user.active) return 'none';
+  if (user.role === 'admin') return 'admin';
+
+  if (user.boardAccess && user.boardAccess[boardId]) {
+    return user.boardAccess[boardId];
+  }
+
+  // Clients board fallback
+  if (boardId === FIXED_CLIENTS_BOARD_ID) {
+    const isSales = user.departmentIds.some(
+      (d) => d === 'dept-sales' || d.toLowerCase().includes('sale') || d.toLowerCase().includes('مبيع')
+    );
+    return isSales ? 'edit' : 'none';
+  }
+
+  return user.role === 'viewer' ? 'view' : 'edit';
 }
 
 export function canUserSeeColumn(
@@ -635,9 +692,10 @@ export function canUserSeeCard(
 export function computeBoardVisibleTo(
   boardVis: VisibilityConfig,
   allUsers: ManagedUserRecord[],
-  fallbackUid?: string
+  fallbackUid?: string,
+  boardId?: string
 ): string[] {
-  const uids = allUsers.filter((u) => canUserSeeBoard(u, boardVis)).map((u) => u.uid);
+  const uids = allUsers.filter((u) => canUserSeeBoard(u, boardVis, boardId)).map((u) => u.uid);
   if (fallbackUid && !uids.includes(fallbackUid) && !boardVis.deniedUserIds.includes(fallbackUid)) {
     uids.push(fallbackUid);
   }
@@ -777,6 +835,7 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
           : 'member') as UserRole,
         departmentIds: sanitizeIdList(data.departmentIds, 30),
         permissions: parsePermissions(data.permissions),
+        boardAccess: parseBoardAccess(data.boardAccess),
         active: Boolean(data.active),
         createdAt: timestampToIso(data.createdAt),
       };
@@ -815,6 +874,7 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
       if (deptSnap.empty) {
         const batch = writeBatch(db);
         const starterDepts = [
+          { id: 'dept-sales', name: 'المبيعات', color: 'amber', description: 'فريق المبيعات وإدارة العملاء' },
           { id: 'dept-dev', name: 'التطوير والبرمجة', color: 'blue', description: 'فريق تطوير الأنظمة والتطبيقات' },
           { id: 'dept-design', name: 'التصميم والواجهة', color: 'purple', description: 'تصميم تجربة وواجهة المستخدم' },
           { id: 'dept-ops', name: 'الإدارة والتشغيل', color: 'emerald', description: 'إدارة المشاريع والمتابعة' },
@@ -962,6 +1022,7 @@ export function subscribeManagedUsers(
             : 'member') as UserRole,
           departmentIds: sanitizeIdList(data.departmentIds, 30),
           permissions: parsePermissions(data.permissions),
+          boardAccess: parseBoardAccess(data.boardAccess),
           active: Boolean(data.active),
           createdAt: timestampToIso(data.createdAt),
         };
@@ -1000,6 +1061,7 @@ export function subscribeUserInvites(
             : 'member') as UserRole,
           departmentIds: sanitizeIdList(data.departmentIds, 30),
           permissions: parsePermissions(data.permissions),
+          boardAccess: parseBoardAccess(data.boardAccess),
           active: Boolean(data.active),
           createdBy: String(data.createdBy || ''),
           createdAt: timestampToIso(data.createdAt),
@@ -1149,6 +1211,7 @@ export function subscribeBoardCards(
         const card: CardModel = {
           id: d.id,
           title: String(data.title || 'مهمة'),
+          syncId: typeof data.syncId === 'string' && data.syncId ? data.syncId : undefined,
           clientCode: typeof data.clientCode === 'string' && data.clientCode ? data.clientCode : undefined,
           clientPhone: typeof data.clientPhone === 'string' && data.clientPhone ? data.clientPhone : undefined,
           description: typeof data.description === 'string' ? data.description : undefined,
@@ -1265,12 +1328,14 @@ export async function adminCreateUserInSystem(
     role: UserRole;
     departmentIds: string[];
     permissions: UserPermissions;
+    boardAccess?: Record<string, BoardAccessType>;
   }
 ): Promise<AdminCreateUserResult> {
   const cleanEmail = input.email.trim().toLowerCase();
   const cleanName = clampString(input.displayName || cleanEmail.split('@')[0] || 'مستخدم', 120) || 'مستخدم';
   const cleanDepts = sanitizeIdList(input.departmentIds, 30);
   const cleanPerms = parsePermissions(input.permissions);
+  const cleanBoardAccess = parseBoardAccess(input.boardAccess);
 
   try {
     const secondaryAuth = getSecondaryAuth();
@@ -1290,6 +1355,7 @@ export async function adminCreateUserInSystem(
       role: input.role,
       departmentIds: cleanDepts,
       permissions: cleanPerms,
+      boardAccess: cleanBoardAccess,
       active: true,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1323,6 +1389,7 @@ export async function adminCreateUserInSystem(
         role: inviteRole,
         departmentIds: cleanDepts,
         permissions: cleanPerms,
+        boardAccess: cleanBoardAccess,
         active: true,
         createdBy: adminUid,
         createdAt: serverTimestamp(),
@@ -1348,6 +1415,7 @@ export async function adminUpdateManagedUser(
     role?: UserRole;
     departmentIds?: string[];
     permissions?: UserPermissions;
+    boardAccess?: Record<string, BoardAccessType>;
     active?: boolean;
   },
   userEmail?: string
@@ -1366,6 +1434,9 @@ export async function adminUpdateManagedUser(
   }
   if (updates.permissions !== undefined) {
     payload.permissions = parsePermissions(updates.permissions);
+  }
+  if (updates.boardAccess !== undefined) {
+    payload.boardAccess = parseBoardAccess(updates.boardAccess);
   }
   if (updates.active !== undefined) {
     payload.active = Boolean(updates.active);
@@ -1572,23 +1643,46 @@ export async function ensureFixedClientsBoardInFirestore(
 ): Promise<void> {
   const path = `boards/${FIXED_CLIENTS_BOARD_ID}`;
   try {
+    // 1. Ensure Sales department exists so sales members can be assigned
+    const salesDeptRef = doc(db, 'departments', 'dept-sales');
+    const salesSnap = await getDoc(salesDeptRef);
+    if (!salesSnap.exists()) {
+      await setDoc(salesDeptRef, {
+        name: 'المبيعات',
+        color: 'amber',
+        description: 'فريق المبيعات وإدارة العملاء',
+        createdBy: auth.currentUser?.uid || 'admin',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // 2. Ensure Clients board exists and is restricted to Admin and Sales
     const boardRef = doc(db, 'boards', FIXED_CLIENTS_BOARD_ID);
     const snap = await getDoc(boardRef);
+    const clientsVis: VisibilityConfig = {
+      visibilityMode: 'restricted',
+      allowedDepartmentIds: ['dept-sales'],
+      deniedDepartmentIds: [],
+      allowedUserIds: [],
+      deniedUserIds: [],
+    };
+    const visibleTo = computeBoardVisibleTo(clientsVis, allUsers, auth.currentUser?.uid, FIXED_CLIENTS_BOARD_ID);
+
     if (!snap.exists()) {
       const defaultColumns: ColumnMeta[] = [
-        { id: 'clients-col-new', title: 'عملاء جدد', ...EMPTY_VISIBILITY },
-        { id: 'clients-col-followup', title: 'قيد المتابعة', ...EMPTY_VISIBILITY },
-        { id: 'clients-col-approved', title: 'عملاء معتمدون', ...EMPTY_VISIBILITY },
+        { id: 'clients-col-new', title: 'عملاء جدد', ...clientsVis },
+        { id: 'clients-col-followup', title: 'قيد المتابعة', ...clientsVis },
+        { id: 'clients-col-approved', title: 'عملاء معتمدون', ...clientsVis },
       ].map((c) => parseColumnMeta(c as unknown as Record<string, unknown>));
 
-      const visibleTo = computeBoardVisibleTo(EMPTY_VISIBILITY, allUsers, auth.currentUser?.uid);
       await setDoc(boardRef, {
         title: 'العملاء',
         boardKind: 'clients',
         isFixed: true,
         columns: defaultColumns.map(sanitizeColumnMeta),
-        visibilityMode: 'system',
-        allowedDepartmentIds: [],
+        visibilityMode: 'restricted',
+        allowedDepartmentIds: ['dept-sales'],
         deniedDepartmentIds: [],
         allowedUserIds: [],
         deniedUserIds: [],
@@ -1596,123 +1690,56 @@ export async function ensureFixedClientsBoardInFirestore(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    }
-
-    // Ensure Starter Project Board exists
-    const starterBoardId = 'board-starter-project';
-    const starterRef = doc(db, 'boards', starterBoardId);
-    const starterSnap = await getDoc(starterRef);
-    if (!starterSnap.exists()) {
-      const starterCols: ColumnMeta[] = [
-        { id: 'starter-col-todo', title: 'قائمة المهام', ...EMPTY_VISIBILITY },
-        { id: 'starter-col-progress', title: 'قيد التنفيذ', ...EMPTY_VISIBILITY },
-        { id: 'starter-col-done', title: 'مكتمل', ...EMPTY_VISIBILITY },
-      ].map((c) => parseColumnMeta(c as unknown as Record<string, unknown>));
-
-      const visibleTo = computeBoardVisibleTo(EMPTY_VISIBILITY, allUsers, auth.currentUser?.uid);
-      await setDoc(starterRef, {
-        title: 'مشروعي الأول',
-        boardKind: 'standard',
-        isFixed: false,
-        columns: starterCols.map(sanitizeColumnMeta),
-        visibilityMode: 'system',
-        allowedDepartmentIds: [],
-        deniedDepartmentIds: [],
-        allowedUserIds: [],
-        deniedUserIds: [],
+    } else {
+      // Keep it strictly restricted to Sales and Admin
+      await updateDoc(boardRef, {
+        visibilityMode: 'restricted',
+        allowedDepartmentIds: ['dept-sales'],
         visibleTo,
-        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-
-      const sampleCard1: CardModel = {
-        id: 'card-sample-1',
-        title: 'مراجعة خطة العمل والمهام المطلوبة',
-        description: 'توزيع المهام بين أعضاء الفريق ومتابعة الإنجاز اليومي.',
-        priority: 'high',
-        completed: false,
-        checklist: [
-          { id: 'chk-1', text: 'إنشاء الأعمدة والمهام', done: true },
-          { id: 'chk-2', text: 'تحديد مواعيد التسليم والأولويات', done: false },
-        ],
-        createdAt: new Date().toISOString(),
-      };
-      await setDoc(
-        doc(db, 'boards', starterBoardId, 'cards', 'card-sample-1'),
-        buildCardCreatePayload(starterBoardId, 'starter-col-todo', 0, sampleCard1, visibleTo)
-      );
-
-      const sampleCard2: CardModel = {
-        id: 'card-sample-2',
-        title: 'تنفيذ التصاميم والواجهات',
-        description: 'تطوير شاشات النظام وتحسين تجربة المستخدم بدقة.',
-        priority: 'medium',
-        completed: false,
-        createdAt: new Date().toISOString(),
-      };
-      await setDoc(
-        doc(db, 'boards', starterBoardId, 'cards', 'card-sample-2'),
-        buildCardCreatePayload(starterBoardId, 'starter-col-progress', 0, sampleCard2, visibleTo)
-      );
-    }
-
-    // Ensure standard Department Boards exist
-    const defaultDeptBoards = [
-      {
-        id: 'board-dept-dev',
-        title: 'لوحة التطوير والبرمجة',
-        cols: [
-          { id: 'col-dev-1', title: 'تطوير الواجهة الأمامية', departmentId: 'dept-dev' },
-          { id: 'col-dev-2', title: 'برمجة الأنظمة الخلفية', departmentId: 'dept-dev' },
-          { id: 'col-dev-3', title: 'مراجعة الكود والنشر', departmentId: 'dept-dev' },
-        ],
-      },
-      {
-        id: 'board-dept-design',
-        title: 'لوحة التصميم والواجهة',
-        cols: [
-          { id: 'col-des-1', title: 'أفكار ورسومات أولية', departmentId: 'dept-design' },
-          { id: 'col-des-2', title: 'تصميم الشاشات والـ UI', departmentId: 'dept-design' },
-          { id: 'col-des-3', title: 'اعتماد الواجهات النهائية', departmentId: 'dept-design' },
-        ],
-      },
-      {
-        id: 'board-dept-ops',
-        title: 'لوحة الإدارة والتشغيل',
-        cols: [
-          { id: 'col-ops-1', title: 'تخطيط ومتابعة المشاريع', departmentId: 'dept-ops' },
-          { id: 'col-ops-2', title: 'المهام اليومية الجارية', departmentId: 'dept-ops' },
-          { id: 'col-ops-3', title: 'التقارير المعتمدة', departmentId: 'dept-ops' },
-        ],
-      },
-    ];
-
-    for (const dBoard of defaultDeptBoards) {
-      const dRef = doc(db, 'boards', dBoard.id);
-      const dSnap = await getDoc(dRef);
-      if (!dSnap.exists()) {
-        const dCols: ColumnMeta[] = dBoard.cols.map((c) =>
-          parseColumnMeta({ ...EMPTY_VISIBILITY, ...c } as unknown as Record<string, unknown>)
-        );
-        const visibleTo = computeBoardVisibleTo(EMPTY_VISIBILITY, allUsers, auth.currentUser?.uid);
-        await setDoc(dRef, {
-          title: dBoard.title,
-          boardKind: 'standard',
-          isFixed: false,
-          columns: dCols.map(sanitizeColumnMeta),
-          visibilityMode: 'system',
-          allowedDepartmentIds: [],
-          deniedDepartmentIds: [],
-          allowedUserIds: [],
-          deniedUserIds: [],
-          visibleTo,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Wipes all boards from Firestore except the Clients board (and deletes their cards).
+ * The Clients board remains and is restricted to Admin and Sales.
+ */
+export async function purgeAllBoardsExceptClients(
+  allUsers: ManagedUserRecord[] = []
+): Promise<string[]> {
+  const path = 'boards';
+  try {
+    const boardsSnap = await getDocs(collection(db, 'boards'));
+    const deletedBoardIds: string[] = [];
+
+    for (const bDoc of boardsSnap.docs) {
+      if (bDoc.id !== FIXED_CLIENTS_BOARD_ID && bDoc.data()?.boardKind !== 'clients') {
+        // Delete all cards inside this board
+        const cardsSnap = await getDocs(
+          query(collection(db, 'boards', bDoc.id, 'cards'), limit(200))
+        );
+        if (!cardsSnap.empty) {
+          const cardsBatch = writeBatch(db);
+          cardsSnap.docs.forEach((c) => {
+            setLocalCardCover(c.id, undefined);
+            cardsBatch.delete(c.ref);
+          });
+          await cardsBatch.commit();
+        }
+        await deleteDoc(bDoc.ref);
+        deletedBoardIds.push(bDoc.id);
+      }
+    }
+
+    // Ensure Clients board is configured cleanly
+    await ensureFixedClientsBoardInFirestore(allUsers);
+    return deletedBoardIds;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -1846,6 +1873,10 @@ function buildCardCreatePayload(
     updatedAt: serverTimestamp(),
   };
 
+  if (card.syncId && card.syncId.trim()) {
+    payload.syncId = sanitizeId(card.syncId.trim());
+  }
+
   const cleanCode = sanitizeClientCode(card.clientCode);
   if (cleanCode) {
     payload.clientCode = cleanCode;
@@ -1893,6 +1924,64 @@ export async function createCardInFirestore(
   }
 }
 
+/**
+ * Creates a card across multiple boards (e.g. Sales, Designers) with the exact same syncId.
+ */
+export async function createCardWithMultiBoardSync(
+  targetBoardIds: string[],
+  initialCard: CardModel,
+  allBoards: FirestoreBoardRecord[],
+  allUsers: ManagedUserRecord[],
+  primaryColumnId?: string
+): Promise<{ syncId: string; createdCardIds: Record<string, string> }> {
+  const syncId = initialCard.syncId || sanitizeId(`sync-${uuidv4().slice(0, 10)}`);
+  const effectiveBoards = targetBoardIds.length > 0 ? targetBoardIds : [allBoards[0]?.id || FIXED_CLIENTS_BOARD_ID];
+  const createdCardIds: Record<string, string> = {};
+
+  for (let idx = 0; idx < effectiveBoards.length; idx++) {
+    const bId = effectiveBoards[idx];
+    const targetBoard = allBoards.find((b) => b.id === bId);
+    if (!targetBoard || targetBoard.columns.length === 0) continue;
+
+    let chosenCol = targetBoard.columns.find((c) => c.id === primaryColumnId);
+    if (!chosenCol) {
+      chosenCol = targetBoard.columns[0];
+    }
+
+    const cardId = idx === 0 ? sanitizeId(initialCard.id) : sanitizeId(`card-${uuidv4().slice(0, 10)}`);
+    createdCardIds[bId] = cardId;
+
+    const boardVis: VisibilityConfig = {
+      visibilityMode: targetBoard.visibilityMode,
+      allowedDepartmentIds: targetBoard.allowedDepartmentIds,
+      deniedDepartmentIds: targetBoard.deniedDepartmentIds,
+      allowedUserIds: targetBoard.allowedUserIds,
+      deniedUserIds: targetBoard.deniedUserIds,
+    };
+    const cardVis: VisibilityConfig = {
+      visibilityMode: initialCard.visibilityMode || 'system',
+      allowedDepartmentIds: initialCard.allowedDepartmentIds || [],
+      deniedDepartmentIds: initialCard.deniedDepartmentIds || [],
+      allowedUserIds: initialCard.allowedUserIds || [],
+      deniedUserIds: initialCard.deniedUserIds || [],
+    };
+    const visibleTo = computeCardVisibleTo(boardVis, chosenCol, cardVis, allUsers, auth.currentUser?.uid);
+
+    const cardCopy: CardModel = {
+      ...initialCard,
+      id: cardId,
+      syncId,
+    };
+
+    await setDoc(
+      doc(db, 'boards', bId, 'cards', cardId),
+      buildCardCreatePayload(bId, chosenCol.id, 999, cardCopy, visibleTo)
+    );
+  }
+
+  return { syncId, createdCardIds };
+}
+
 export async function updateCardInFirestore(
   boardId: string,
   cardId: string,
@@ -1907,6 +1996,9 @@ export async function updateCardInFirestore(
 
   if ('title' in updates && updates.title !== undefined) {
     payload.title = clampString(updates.title || 'مهمة', BLUEPRINT_LIMITS.CARD_TITLE_MAX) || 'مهمة';
+  }
+  if ('syncId' in updates) {
+    payload.syncId = updates.syncId && updates.syncId.trim() ? sanitizeId(updates.syncId.trim()) : deleteField();
   }
   if ('clientPhone' in updates) {
     payload.clientPhone =
@@ -1958,6 +2050,199 @@ export async function updateCardInFirestore(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+/**
+ * Updates a card AND synchronizes its changes across all boards where sibling cards exist
+ * (cards that share the same syncId OR the exact same title).
+ */
+export async function updateCardAndSyncSiblingsInFirestore(
+  boardId: string,
+  cardId: string,
+  updates: Partial<CardModel>,
+  currentCard: CardModel,
+  allBoards: FirestoreBoardRecord[]
+): Promise<void> {
+  const cleanCurrentTitle = (currentCard.title || '').trim().toLowerCase();
+  const cleanNewTitle = updates.title !== undefined ? updates.title.trim().toLowerCase() : cleanCurrentTitle;
+  const targetSyncId = updates.syncId || currentCard.syncId;
+
+  // 1. Update the primary card directly
+  await updateCardInFirestore(boardId, cardId, updates);
+
+  // 2. Scan and update all sibling cards across all accessible boards
+  for (const board of allBoards) {
+    try {
+      const cardsSnap = await getDocs(
+        query(collection(db, 'boards', board.id, 'cards'), limit(200))
+      );
+      const batch = writeBatch(db);
+      let batchCount = 0;
+
+      cardsSnap.docs.forEach((d) => {
+        // Do not re-update the primary card in the same batch
+        if (board.id === boardId && d.id === cardId) return;
+
+        const data = d.data();
+        const cardTitle = String(data.title || '').trim().toLowerCase();
+        const cardSyncId = typeof data.syncId === 'string' ? data.syncId : undefined;
+
+        const matchesSyncId = Boolean(targetSyncId && cardSyncId && cardSyncId === targetSyncId);
+        const matchesTitle = Boolean(
+          cleanCurrentTitle &&
+          (cardTitle === cleanCurrentTitle || (cleanNewTitle && cardTitle === cleanNewTitle))
+        );
+
+        if (matchesSyncId || matchesTitle) {
+          const siblingPayload: Record<string, unknown> = {
+            updatedAt: serverTimestamp(),
+          };
+
+          if (targetSyncId) {
+            siblingPayload.syncId = targetSyncId;
+          }
+          if ('title' in updates && updates.title !== undefined) {
+            siblingPayload.title = clampString(updates.title || 'مهمة', BLUEPRINT_LIMITS.CARD_TITLE_MAX) || 'مهمة';
+          }
+          if ('clientPhone' in updates) {
+            siblingPayload.clientPhone =
+              updates.clientPhone && updates.clientPhone.trim()
+                ? clampString(updates.clientPhone, BLUEPRINT_LIMITS.CLIENT_PHONE_MAX)
+                : deleteField();
+          }
+          if ('description' in updates) {
+            siblingPayload.description =
+              updates.description && updates.description.trim()
+                ? clampString(updates.description, BLUEPRINT_LIMITS.CARD_DESCRIPTION_MAX)
+                : deleteField();
+          }
+          if ('imageUrl' in updates) {
+            if (!updates.imageUrl) {
+              setLocalCardCover(d.id, undefined);
+              siblingPayload.imageUrl = deleteField();
+            } else if (isSafeHttpUrl(updates.imageUrl)) {
+              setLocalCardCover(d.id, undefined);
+              siblingPayload.imageUrl = updates.imageUrl;
+            } else if (updates.imageUrl.startsWith('data:image/')) {
+              setLocalCardCover(d.id, updates.imageUrl);
+              siblingPayload.imageUrl = deleteField();
+            }
+          }
+          if ('dueDate' in updates) {
+            siblingPayload.dueDate = updates.dueDate
+              ? updates.dueDate.slice(0, BLUEPRINT_LIMITS.DUE_DATE_MAX)
+              : deleteField();
+          }
+          if ('priority' in updates) {
+            siblingPayload.priority =
+              updates.priority && ['low', 'medium', 'high'].includes(updates.priority)
+                ? updates.priority
+                : deleteField();
+          }
+          if ('checklist' in updates) {
+            siblingPayload.checklist = sanitizeChecklist(updates.checklist);
+          }
+          if ('subCards' in updates) {
+            siblingPayload.subCards = sanitizeSubCards(updates.subCards);
+          }
+          if ('completed' in updates) {
+            siblingPayload.completed = Boolean(updates.completed);
+          }
+
+          batch.update(d.ref, siblingPayload);
+          batchCount++;
+        }
+      });
+
+      if (batchCount > 0) {
+        await batch.commit();
+      }
+    } catch {
+      // Non-critical if board cannot be read
+    }
+  }
+}
+
+/**
+ * Ensures a card exists in all targetBoardIds (creating replicas if missing, or removing if unselected).
+ */
+export async function syncCardToBoards(
+  currentCard: CardModel,
+  currentBoardId: string,
+  desiredBoardIds: string[],
+  allBoards: FirestoreBoardRecord[],
+  allUsers: ManagedUserRecord[]
+): Promise<string> {
+  const syncId = currentCard.syncId || sanitizeId(`sync-${uuidv4().slice(0, 10)}`);
+
+  if (!currentCard.syncId) {
+    await updateCardInFirestore(currentBoardId, currentCard.id, { syncId });
+  }
+
+  const currentTitle = (currentCard.title || '').trim().toLowerCase();
+
+  for (const board of allBoards) {
+    const shouldBeInBoard = desiredBoardIds.includes(board.id);
+
+    try {
+      const cardsSnap = await getDocs(
+        query(collection(db, 'boards', board.id, 'cards'), limit(200))
+      );
+      const matchingDocs = cardsSnap.docs.filter((d) => {
+        const data = d.data();
+        const dSync = typeof data.syncId === 'string' ? data.syncId : '';
+        const dTitle = String(data.title || '').trim().toLowerCase();
+        return (syncId && dSync === syncId) || (currentTitle && dTitle === currentTitle);
+      });
+
+      if (shouldBeInBoard) {
+        if (matchingDocs.length === 0 && board.columns.length > 0) {
+          const chosenCol = board.columns[0];
+          const replicaId = sanitizeId(`card-${uuidv4().slice(0, 10)}`);
+          const boardVis: VisibilityConfig = {
+            visibilityMode: board.visibilityMode,
+            allowedDepartmentIds: board.allowedDepartmentIds,
+            deniedDepartmentIds: board.deniedDepartmentIds,
+            allowedUserIds: board.allowedUserIds,
+            deniedUserIds: board.deniedUserIds,
+          };
+          const cardVis: VisibilityConfig = {
+            visibilityMode: currentCard.visibilityMode || 'system',
+            allowedDepartmentIds: currentCard.allowedDepartmentIds || [],
+            deniedDepartmentIds: currentCard.deniedDepartmentIds || [],
+            allowedUserIds: currentCard.allowedUserIds || [],
+            deniedUserIds: currentCard.deniedUserIds || [],
+          };
+          const visibleTo = computeCardVisibleTo(boardVis, chosenCol, cardVis, allUsers, auth.currentUser?.uid);
+          const replicaCard: CardModel = {
+            ...currentCard,
+            id: replicaId,
+            syncId,
+          };
+          await setDoc(
+            doc(db, 'boards', board.id, 'cards', replicaId),
+            buildCardCreatePayload(board.id, chosenCol.id, 999, replicaCard, visibleTo)
+          );
+        } else {
+          for (const mDoc of matchingDocs) {
+            if (mDoc.data()?.syncId !== syncId) {
+              await updateDoc(mDoc.ref, { syncId, updatedAt: serverTimestamp() });
+            }
+          }
+        }
+      } else {
+        if (board.id !== currentBoardId && matchingDocs.length > 0) {
+          for (const mDoc of matchingDocs) {
+            await deleteDoc(mDoc.ref);
+          }
+        }
+      }
+    } catch {
+      // Non-critical
+    }
+  }
+
+  return syncId;
 }
 
 export async function updateCardVisibilityInFirestore(

@@ -25,12 +25,17 @@ import {
   FolderKanban,
   KeyRound,
   Info,
+  ArrowRight,
+  RefreshCw,
+  Layers,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
   DEFAULT_ROLE_PERMISSIONS,
   EMPTY_VISIBILITY,
+  FIXED_CLIENTS_BOARD_ID,
+  purgeAllBoardsExceptClients,
   canUserSeeCard,
   canUserSeeBoard,
   canUserSeeColumn,
@@ -57,6 +62,7 @@ import {
   type UserPermissions,
   type ColumnMeta,
   type FirestoreBoardRecord,
+  type BoardAccessType,
 } from './firebase';
 
 const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
@@ -1108,27 +1114,27 @@ export function VisibilityControlModal({
 }
 
 // ==========================================
-// 4. USERS BOARD & DEPARTMENTS MANAGEMENT MODAL (ADMIN ONLY)
+// 4. USERS & PERMISSIONS MANAGEMENT (DEDICATED FULL PAGE & MODAL WRAPPER)
 // ==========================================
-export function UsersBoardModal({
-  isOpen,
-  currentAdminUid,
-  departments,
-  users,
-  invites,
-  boards,
-  onSyncVisibility,
-  onClose,
-}: {
-  isOpen: boolean;
+export interface UsersManagementPageProps {
   currentAdminUid: string;
   departments: DepartmentRecord[];
   users: ManagedUserRecord[];
   invites: UserInviteRecord[];
   boards: FirestoreBoardRecord[];
   onSyncVisibility: (nextUsers: ManagedUserRecord[], targetBoards?: FirestoreBoardRecord[]) => Promise<void>;
-  onClose: () => void;
-}) {
+  onBack: () => void;
+}
+
+export function UsersManagementPage({
+  currentAdminUid,
+  departments,
+  users,
+  invites,
+  boards,
+  onSyncVisibility,
+  onBack,
+}: UsersManagementPageProps) {
   const [tab, setTab] = useState<'users' | 'departments'>('users');
 
   // Add User state
@@ -1139,13 +1145,20 @@ export function UsersBoardModal({
   const [newUserRole, setNewUserRole] = useState<UserRole>('member');
   const [newUserDepts, setNewUserDepts] = useState<string[]>([]);
   const [newUserPerms, setNewUserPerms] = useState<UserPermissions>(DEFAULT_ROLE_PERMISSIONS.member);
+  const [newUserBoardAccess, setNewUserBoardAccess] = useState<Record<string, BoardAccessType>>({});
   const [creatingUser, setCreatingUser] = useState(false);
   const [userFeedback, setUserFeedback] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   // Edit User state
   const [editingUser, setEditingUser] = useState<ManagedUserRecord | null>(null);
+  const [editingBoardAccess, setEditingBoardAccess] = useState<Record<string, BoardAccessType>>({});
   const [savingUser, setSavingUser] = useState(false);
   const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
+
+  // Purge boards state
+  const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
+  const [purgingBoards, setPurgingBoards] = useState(false);
+  const [purgeFeedback, setPurgeFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   // Add/Edit Department state
   const [newDeptName, setNewDeptName] = useState('');
@@ -1156,11 +1169,47 @@ export function UsersBoardModal({
   const [editDeptColor, setEditDeptColor] = useState('blue');
   const [savingDept, setSavingDept] = useState(false);
 
-  if (!isOpen) return null;
-
   const handleRoleSelectForNew = (r: UserRole) => {
     setNewUserRole(r);
     setNewUserPerms({ ...DEFAULT_ROLE_PERMISSIONS[r] });
+  };
+
+  const toggleNewUserBoard = (boardId: string) => {
+    setNewUserBoardAccess((prev) => {
+      const copy = { ...prev };
+      if (copy[boardId]) {
+        delete copy[boardId];
+      } else {
+        copy[boardId] = 'edit';
+      }
+      return copy;
+    });
+  };
+
+  const setNewUserBoardMode = (boardId: string, mode: BoardAccessType) => {
+    setNewUserBoardAccess((prev) => ({
+      ...prev,
+      [boardId]: mode,
+    }));
+  };
+
+  const toggleEditUserBoard = (boardId: string) => {
+    setEditingBoardAccess((prev) => {
+      const copy = { ...prev };
+      if (copy[boardId]) {
+        delete copy[boardId];
+      } else {
+        copy[boardId] = 'edit';
+      }
+      return copy;
+    });
+  };
+
+  const setEditUserBoardMode = (boardId: string, mode: BoardAccessType) => {
+    setEditingBoardAccess((prev) => ({
+      ...prev,
+      [boardId]: mode,
+    }));
   };
 
   const handleCreateUser = async (e: FormEvent) => {
@@ -1183,6 +1232,7 @@ export function UsersBoardModal({
         role: newUserRole,
         departmentIds: newUserDepts,
         permissions: newUserPerms,
+        boardAccess: newUserBoardAccess,
       });
 
       if (result.status === 'created' && result.uid) {
@@ -1193,20 +1243,25 @@ export function UsersBoardModal({
           role: newUserRole,
           departmentIds: newUserDepts,
           permissions: newUserPerms,
+          boardAccess: newUserBoardAccess,
           active: true,
           createdAt: new Date().toISOString(),
         };
         await onSyncVisibility([...users, createdRecord], boards);
-        setUserFeedback({ kind: 'ok', text: `تم إضافة المستخدم "${createdRecord.displayName}" وتحديث صلاحيات البوردات.` });
+        setUserFeedback({
+          kind: 'ok',
+          text: `تم إضافة المستخدم "${createdRecord.displayName}" وتعيين صلاحيات البوردات بنجاح.`,
+        });
         setNewUserName('');
         setNewUserEmail('');
         setNewUserPassword('');
         setNewUserDepts([]);
+        setNewUserBoardAccess({});
         setShowAddUser(false);
       } else {
         setUserFeedback({
           kind: 'warn',
-          text: result.message || 'تم حفظ الدعوة للمستخدم.',
+          text: result.message || 'تم حفظ الدعوة والصلاحيات للمستخدم.',
         });
       }
     } catch (err) {
@@ -1230,15 +1285,20 @@ export function UsersBoardModal({
           role: editingUser.role,
           departmentIds: editingUser.departmentIds,
           permissions: editingUser.permissions,
+          boardAccess: editingBoardAccess,
           active: editingUser.active,
         },
         editingUser.email
       );
-      const nextUsers = users.map((u) => (u.uid === editingUser.uid ? editingUser : u));
+      const updatedUser: ManagedUserRecord = {
+        ...editingUser,
+        boardAccess: editingBoardAccess,
+      };
+      const nextUsers = users.map((u) => (u.uid === editingUser.uid ? updatedUser : u));
       await onSyncVisibility(nextUsers, boards);
       await sendNotificationInFirestore(editingUser.uid, {
-        title: 'تم تحديث صلاحياتك وأقسامك',
-        message: `قام المدير بتحديث بياناتك (${ROLE_LABELS[editingUser.role].label}).`,
+        title: 'تم تحديث صلاحياتك وبورداتك المخصصة',
+        message: `قام المدير بتحديث صلاحيات وصولك للبوردات والأقسام (${ROLE_LABELS[editingUser.role].label}).`,
         type: 'permission',
       });
       setEditingUser(null);
@@ -1253,6 +1313,27 @@ export function UsersBoardModal({
     const nextUsers = users.filter((u) => u.uid !== uid);
     await onSyncVisibility(nextUsers, boards);
     setConfirmDeleteUid(null);
+  };
+
+  const handlePurgeBoards = async () => {
+    setPurgingBoards(true);
+    setPurgeFeedback(null);
+    try {
+      const remainingBoards = await purgeAllBoardsExceptClients(users);
+      await onSyncVisibility(users, remainingBoards);
+      setPurgeFeedback({
+        kind: 'ok',
+        text: 'تم بنجاح إلغاء وحذف كافة البوردات الأخرى من الفايربيز مع الإبقاء على بورد العملاء فقط.',
+      });
+      setShowPurgeConfirm(false);
+    } catch (err) {
+      setPurgeFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'حدث خطأ أثناء حذف البوردات',
+      });
+    } finally {
+      setPurgingBoards(false);
+    }
   };
 
   const handleAddDepartment = async (e: FormEvent) => {
@@ -1274,41 +1355,43 @@ export function UsersBoardModal({
     setEditingDeptId(null);
   };
 
-  // Group users into Kanban columns by Department
   const unassignedUsers = users.filter((u) => u.departmentIds.length === 0);
 
   const renderUserCard = (u: ManagedUserRecord, keyPrefix: string) => {
     const isSelf = u.uid === currentAdminUid;
     const roleMeta = ROLE_LABELS[u.role];
+    const userAccessMap = u.boardAccess || {};
+    const grantedBoards = boards.filter((b) => userAccessMap[b.id]);
+
     return (
       <div
         key={`${keyPrefix}-${u.uid}`}
-        className="bg-[#2D2D2D] border border-[#424242] rounded-xl p-3 space-y-2.5"
+        className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-4 space-y-3 hover:border-[#525252] transition-colors"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-xs font-bold text-white flex items-center gap-1.5 truncate">
+            <div className="text-sm font-bold text-white flex items-center gap-1.5 truncate">
               <span className="truncate">{u.displayName}</span>
               {isSelf && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  أنت
+                  أنت (المدير)
                 </span>
               )}
             </div>
-            <div className="text-[11px] text-gray-400 truncate" dir="ltr">
+            <div className="text-xs text-gray-400 truncate" dir="ltr">
               {u.email}
             </div>
           </div>
 
-          <span className={`text-[10px] px-2 py-0.5 rounded-md border flex-shrink-0 ${roleMeta.className}`}>
+          <span className={`text-[10px] px-2.5 py-0.5 rounded-full border flex-shrink-0 font-medium ${roleMeta.className}`}>
             {roleMeta.label}
           </span>
         </div>
 
-        {/* Permissions Summary */}
-        <div className="flex flex-wrap gap-1 text-[10px]">
+        {/* Permissions & Status Summary */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
           <span
-            className={`px-1.5 py-0.5 rounded border ${
+            className={`px-2 py-0.5 rounded-md border font-semibold ${
               u.active
                 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                 : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
@@ -1317,22 +1400,22 @@ export function UsersBoardModal({
             {u.active ? 'نشط' : 'موقوف'}
           </span>
           {u.permissions.canCreateCards && (
-            <span className="px-1.5 py-0.5 rounded bg-[#222222] border border-[#3E3E3E] text-gray-300">
-              إنشاء
+            <span className="px-1.5 py-0.5 rounded bg-[#1C1C1C] border border-[#383838] text-gray-300">
+              إنشاء كروت
             </span>
           )}
           {u.permissions.canEditCards && (
-            <span className="px-1.5 py-0.5 rounded bg-[#222222] border border-[#3E3E3E] text-gray-300">
+            <span className="px-1.5 py-0.5 rounded bg-[#1C1C1C] border border-[#383838] text-gray-300">
               تعديل
             </span>
           )}
           {u.permissions.canMoveCards && (
-            <span className="px-1.5 py-0.5 rounded bg-[#222222] border border-[#3E3E3E] text-gray-300">
-              نقل
+            <span className="px-1.5 py-0.5 rounded bg-[#1C1C1C] border border-[#383838] text-gray-300">
+              سحب ونقل
             </span>
           )}
           {u.permissions.canDeleteCards && (
-            <span className="px-1.5 py-0.5 rounded bg-[#222222] border border-[#3E3E3E] text-gray-300">
+            <span className="px-1.5 py-0.5 rounded bg-[#1C1C1C] border border-[#383838] text-gray-300">
               حذف
             </span>
           )}
@@ -1340,13 +1423,14 @@ export function UsersBoardModal({
 
         {/* Assigned Departments */}
         {u.departmentIds.length > 0 && (
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[10px] text-gray-400 font-semibold ml-1">الأقسام:</span>
             {u.departmentIds.map((dId) => {
               const dept = departments.find((d) => d.id === dId);
               if (!dept) return null;
               const colMeta = DEPT_COLORS[dept.color] || DEPT_COLORS.blue;
               return (
-                <span key={dId} className={`text-[10px] px-1.5 py-0.5 rounded border ${colMeta.badge}`}>
+                <span key={dId} className={`text-[10px] px-2 py-0.5 rounded-md border ${colMeta.badge}`}>
                   {dept.name}
                 </span>
               );
@@ -1354,15 +1438,69 @@ export function UsersBoardModal({
           </div>
         )}
 
+        {/* Granted Boards Access Summary */}
+        <div className="pt-2 border-t border-[#333333] space-y-1">
+          <div className="text-[11px] font-bold text-gray-300 flex items-center justify-between">
+            <span className="flex items-center gap-1">
+              <FolderKanban className="w-3.5 h-3.5 text-blue-400" />
+              <span>البوردات المصرح بدخولها:</span>
+            </span>
+            {u.role === 'admin' ? (
+              <span className="text-[10px] text-amber-300 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                وصول كامل (مدير نظام)
+              </span>
+            ) : (
+              <span className="text-[10px] text-gray-400 font-mono">
+                {grantedBoards.length} بورد
+              </span>
+            )}
+          </div>
+
+          {u.role !== 'admin' && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {grantedBoards.length === 0 ? (
+                <span className="text-[10px] text-gray-500 italic">
+                  لم يتم تحديد بوردات مخصصة (يعتمد على الأقسام)
+                </span>
+              ) : (
+                grantedBoards.map((b) => {
+                  const access = userAccessMap[b.id];
+                  const isEdit = access === 'edit';
+                  return (
+                    <span
+                      key={b.id}
+                      className={`text-[10px] px-2 py-0.5 rounded-lg border flex items-center gap-1 ${
+                        isEdit
+                          ? 'bg-blue-500/15 border-blue-500/35 text-blue-300'
+                          : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                      }`}
+                    >
+                      <span className="font-semibold">{b.title}</span>
+                      <span className="text-[9px] opacity-80">({isEdit ? 'تعديل' : 'مشاهدة فقط'})</span>
+                    </span>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Actions */}
-        <div className="pt-1.5 border-t border-[#3B3B3B] flex items-center justify-between gap-2">
+        <div className="pt-2 border-t border-[#333333] flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setEditingUser({ ...u, permissions: { ...u.permissions }, departmentIds: [...u.departmentIds] })}
-            className="text-[11px] text-blue-300 hover:text-blue-200 flex items-center gap-1"
+            onClick={() => {
+              setEditingUser({
+                ...u,
+                permissions: { ...u.permissions },
+                departmentIds: [...u.departmentIds],
+              });
+              setEditingBoardAccess({ ...(u.boardAccess || {}) });
+            }}
+            className="text-xs text-blue-300 hover:text-blue-200 flex items-center gap-1 font-semibold"
           >
-            <Edit3 className="w-3 h-3" />
-            <span>تعديل الصلاحيات والأقسام</span>
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>تعديل الصلاحيات والبوردات</span>
           </button>
 
           {!isSelf && (
@@ -1371,14 +1509,14 @@ export function UsersBoardModal({
                 <button
                   type="button"
                   onClick={() => void handleDeleteUser(u.uid)}
-                  className="text-[10px] px-2 py-0.5 rounded bg-rose-600 text-white"
+                  className="text-xs px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold"
                 >
-                  تأكيد
+                  تأكيد الحذف
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteUid(null)}
-                  className="text-[10px] px-1.5 py-0.5 rounded bg-[#3A3A3A] text-gray-300"
+                  className="text-xs px-2 py-1 rounded-lg bg-[#3A3A3A] text-gray-300"
                 >
                   إلغاء
                 </button>
@@ -1387,10 +1525,10 @@ export function UsersBoardModal({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteUid(u.uid)}
-                className="p-1 rounded hover:bg-rose-500/20 text-gray-400 hover:text-rose-400"
+                className="p-1.5 rounded-lg hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 transition-colors"
                 title="حذف المستخدم"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-4 h-4" />
               </button>
             )
           )}
@@ -1400,275 +1538,383 @@ export function UsersBoardModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-5"
-      onClick={onClose}
-    >
-      <div
-        className="bg-[#242424] border border-[#3E3E3E] rounded-2xl w-full max-w-6xl max-h-[92vh] flex flex-col text-white overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Top Modal Header */}
-        <div className="p-4 sm:p-5 border-b border-[#343434] flex flex-wrap items-center justify-between gap-3 bg-[#202020]">
+    <div className="min-h-screen bg-[#181818] text-white flex flex-col font-sans">
+      {/* Top Header Navigation */}
+      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-4">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400">
-              <Users className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold">بورد المستخدمين وإدارة الأقسام</h2>
-              <p className="text-[11px] text-gray-400">
-                المدير يحدد الأقسام، يضيف المستخدمين، ويمنح الصلاحيات على مستوى كل قسم والسيستم
-              </p>
+            <button
+              type="button"
+              onClick={onBack}
+              className="px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-2 transition-colors"
+            >
+              <ArrowRight className="w-4 h-4 text-blue-400" />
+              <span>العودة للرئيسية واللوحات</span>
+            </button>
+            <div className="h-6 w-px bg-[#3E3E3E] hidden sm:block" />
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400">
+                <Users className="w-5 h-5" />
+              </div>
+              <div>
+                <h1 className="text-base sm:text-lg font-bold">إدارة المستخدمين وصلاحيات البوردات</h1>
+                <p className="text-[11px] text-gray-400">
+                  صفحة مخصصة للمدير لاختيار البوردات المسموحة لكل مستخدم (تعديل أو مشاهدة فقط) وإدارة الأقسام
+                </p>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Purge boards button */}
             <button
               type="button"
-              onClick={() => setTab('users')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors ${
-                tab === 'users'
-                  ? 'bg-blue-600 border-blue-500 text-white'
-                  : 'bg-[#2C2C2C] border-[#404040] text-gray-300 hover:text-white'
-              }`}
+              onClick={() => setShowPurgeConfirm(true)}
+              className="px-3.5 py-2 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-1.5 transition-colors"
+              title="إلغاء كل البوردات من الفايربيز مع الإبقاء على بورد العملاء فقط"
             >
-              <Users className="w-3.5 h-3.5" />
-              <span>بورد المستخدمين ({users.length})</span>
+              <Trash2 className="w-4 h-4 text-rose-400" />
+              <span>تنظيف البوردات (العملاء فقط)</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('departments')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors ${
-                tab === 'departments'
-                  ? 'bg-purple-600 border-purple-500 text-white'
-                  : 'bg-[#2C2C2C] border-[#404040] text-gray-300 hover:text-white'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>الأقسام ({departments.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white"
-            >
-              <X className="w-5 h-5" />
-            </button>
+
+            {/* Tab switchers */}
+            <div className="flex items-center bg-[#282828] p-1 rounded-xl border border-[#3E3E3E]">
+              <button
+                type="button"
+                onClick={() => setTab('users')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                  tab === 'users'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-gray-300 hover:text-white'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>المستخدمون ({users.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('departments')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                  tab === 'departments'
+                    ? 'bg-purple-600 text-white shadow-sm'
+                    : 'text-gray-300 hover:text-white'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span>الأقسام ({departments.length})</span>
+              </button>
+            </div>
           </div>
         </div>
+      </header>
 
-        {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 scrollbar-thin">
-          {tab === 'users' ? (
-            <>
-              {/* Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs text-gray-300">
-                  <span className="px-2.5 py-1 rounded-lg bg-[#2C2C2C] border border-[#3E3E3E]">
-                    المستخدمون: <strong className="text-white">{users.length}</strong>
-                  </span>
-                  <span className="px-2.5 py-1 rounded-lg bg-[#2C2C2C] border border-[#3E3E3E]">
-                    الأقسام: <strong className="text-purple-300">{departments.length}</strong>
-                  </span>
-                  {invites.length > 0 && (
-                    <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300">
-                      دعوات معلقة: <strong>{invites.length}</strong>
-                    </span>
-                  )}
-                </div>
+      {/* Main Content Area */}
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-8 space-y-6">
+        {purgeFeedback && (
+          <div
+            className={`p-4 rounded-2xl text-xs border flex items-center justify-between gap-3 ${
+              purgeFeedback.kind === 'ok'
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{purgeFeedback.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPurgeFeedback(null)}
+              className="p-1 hover:bg-black/20 rounded text-gray-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddUser(!showAddUser);
-                    setUserFeedback(null);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>{showAddUser ? 'إغلاق نموذج الإضافة' : 'إضافة مستخدم جديد'}</span>
-                </button>
+        {tab === 'users' ? (
+          <div className="space-y-6">
+            {/* Stats & Action Toolbar */}
+            <div className="bg-[#202020] border border-[#333333] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+                <span className="px-3 py-1.5 rounded-xl bg-[#282828] border border-[#3E3E3E] text-gray-300">
+                  المستخدمون المسجلون: <strong className="text-white text-sm">{users.length}</strong>
+                </span>
+                <span className="px-3 py-1.5 rounded-xl bg-[#282828] border border-[#3E3E3E] text-gray-300">
+                  البوردات المتاحة: <strong className="text-blue-400 text-sm">{boards.length}</strong>
+                </span>
+                <span className="px-3 py-1.5 rounded-xl bg-[#282828] border border-[#3E3E3E] text-gray-300">
+                  الأقسام: <strong className="text-purple-300 text-sm">{departments.length}</strong>
+                </span>
+                {invites.length > 0 && (
+                  <span className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                    دعوات بانتظار الدخول: <strong>{invites.length}</strong>
+                  </span>
+                )}
               </div>
 
-              {userFeedback && (
-                <div
-                  className={`p-3 rounded-xl text-xs border ${
-                    userFeedback.kind === 'ok'
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                      : userFeedback.kind === 'warn'
-                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
-                      : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
-                  }`}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddUser(!showAddUser);
+                  setUserFeedback(null);
+                }}
+                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-2 transition-colors shadow-lg shadow-blue-600/20"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>{showAddUser ? 'إغلاق نموذج الإضافة' : 'إضافة مستخدم جديد وتحديد بورداته'}</span>
+              </button>
+            </div>
+
+            {userFeedback && (
+              <div
+                className={`p-3.5 rounded-xl text-xs border ${
+                  userFeedback.kind === 'ok'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                    : userFeedback.kind === 'warn'
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                    : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                }`}
+              >
+                {userFeedback.text}
+              </div>
+            )}
+
+            {/* Add User Form */}
+            <AnimatePresence initial={false}>
+              {showAddUser && (
+                <motion.form
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  onSubmit={handleCreateUser}
+                  className="overflow-hidden"
                 >
-                  {userFeedback.text}
-                </div>
-              )}
-
-              {/* Add User Form */}
-              <AnimatePresence initial={false}>
-                {showAddUser && (
-                  <motion.form
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    onSubmit={handleCreateUser}
-                    className="overflow-hidden"
-                  >
-                    <div className="bg-[#1D1D1D] border border-blue-500/40 rounded-2xl p-4 sm:p-5 space-y-4">
-                      <h3 className="text-sm font-bold text-blue-300 flex items-center gap-2">
-                        <UserPlus className="w-4 h-4" />
-                        <span>إضافة مستخدم وتحديد قسمه وصلاحياته</span>
+                  <div className="bg-[#202020] border-2 border-blue-500/40 rounded-2xl p-5 sm:p-6 space-y-5">
+                    <div className="flex items-center justify-between pb-3 border-b border-[#333333]">
+                      <h3 className="text-sm sm:text-base font-bold text-blue-300 flex items-center gap-2">
+                        <UserPlus className="w-5 h-5" />
+                        <span>إضافة مستخدم جديد مع تحديد صلاحيات الدخول للبوردات المضافة</span>
                       </h3>
+                      <button
+                        type="button"
+                        onClick={() => setShowAddUser(false)}
+                        className="p-1 hover:bg-[#303030] rounded-lg text-gray-400"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        <div>
-                          <label className="block text-[11px] text-gray-400 mb-1">الاسم</label>
-                          <input
-                            value={newUserName}
-                            onChange={(e) => setNewUserName(e.target.value)}
-                            placeholder="أحمد محمد"
-                            className="w-full p-2.5 bg-[#141414] border border-[#404040] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-gray-400 mb-1">البريد الإلكتروني (Gmail)</label>
-                          <input
-                            type="email"
-                            value={newUserEmail}
-                            onChange={(e) => setNewUserEmail(e.target.value)}
-                            placeholder="user@gmail.com"
-                            dir="ltr"
-                            className="w-full p-2.5 bg-[#141414] border border-[#404040] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-gray-400 mb-1">كلمة المرور</label>
-                          <input
-                            type="password"
-                            value={newUserPassword}
-                            onChange={(e) => setNewUserPassword(e.target.value)}
-                            placeholder="6 أحرف فأكثر"
-                            dir="ltr"
-                            className="w-full p-2.5 bg-[#141414] border border-[#404040] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-gray-400 mb-1">الدور الوظيفي</label>
-                          <select
-                            value={newUserRole}
-                            onChange={(e) => handleRoleSelectForNew(e.target.value as UserRole)}
-                            className="w-full p-2.5 bg-[#141414] border border-[#404040] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
-                          >
-                            <option value="member">عضو</option>
-                            <option value="manager">مشرف قسم</option>
-                            <option value="viewer">مشاهد فقط</option>
-                            <option value="admin">مدير نظام</option>
-                          </select>
-                        </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-300 mb-1.5">الاسم الكامل</label>
+                        <input
+                          value={newUserName}
+                          onChange={(e) => setNewUserName(e.target.value)}
+                          placeholder="مثال: يوسف أحمد"
+                          className="w-full p-2.5 bg-[#161616] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
+                        />
                       </div>
-
-                      {/* Departments Assignment */}
-                      <div className="space-y-1.5">
-                        <label className="block text-[11px] text-gray-300 font-bold">
-                          تحديد الأقسام التي ينتمي إليها المستخدم:
-                        </label>
-                        <div className="flex flex-wrap gap-2">
-                          {departments.map((d) => {
-                            const checked = newUserDepts.includes(d.id);
-                            return (
-                              <button
-                                key={d.id}
-                                type="button"
-                                onClick={() =>
-                                  setNewUserDepts((prev) =>
-                                    prev.includes(d.id) ? prev.filter((x) => x !== d.id) : [...prev, d.id]
-                                  )
-                                }
-                                className={`px-3 py-1.5 rounded-xl text-xs border flex items-center gap-1.5 transition-colors ${
-                                  checked
-                                    ? 'bg-purple-500/20 border-purple-500 text-purple-200 font-bold'
-                                    : 'bg-[#262626] border-[#404040] text-gray-300'
-                                }`}
-                              >
-                                <span
-                                  className={`w-2 h-2 rounded-full ${(DEPT_COLORS[d.color] || DEPT_COLORS.blue).dot}`}
-                                />
-                                <span>{d.name}</span>
-                                {checked && <Check className="w-3 h-3" />}
-                              </button>
-                            );
-                          })}
-                        </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-300 mb-1.5">البريد الإلكتروني</label>
+                        <input
+                          type="email"
+                          value={newUserEmail}
+                          onChange={(e) => setNewUserEmail(e.target.value)}
+                          placeholder="user@example.com"
+                          dir="ltr"
+                          className="w-full p-2.5 bg-[#161616] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
+                        />
                       </div>
-
-                      {/* Granular Permissions */}
-                      <div className="space-y-1.5">
-                        <label className="block text-[11px] text-gray-300 font-bold">صلاحيات الكروت:</label>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {(
-                            [
-                              { key: 'canCreateCards', label: 'إنشاء كروت' },
-                              { key: 'canEditCards', label: 'تعديل كروت' },
-                              { key: 'canMoveCards', label: 'نقل وسحب كروت' },
-                              { key: 'canDeleteCards', label: 'حذف كروت' },
-                            ] as const
-                          ).map((perm) => (
-                            <label
-                              key={perm.key}
-                              className="flex items-center gap-2 p-2.5 rounded-xl bg-[#262626] border border-[#3C3C3C] text-xs text-gray-200 cursor-pointer"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={newUserPerms[perm.key]}
-                                onChange={(e) =>
-                                  setNewUserPerms((prev) => ({ ...prev, [perm.key]: e.target.checked }))
-                                }
-                                className="accent-blue-500 rounded"
-                              />
-                              <span>{perm.label}</span>
-                            </label>
-                          ))}
-                        </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-300 mb-1.5">كلمة المرور (6 أحرف فأكثر)</label>
+                        <input
+                          type="password"
+                          value={newUserPassword}
+                          onChange={(e) => setNewUserPassword(e.target.value)}
+                          placeholder="••••••••"
+                          dir="ltr"
+                          className="w-full p-2.5 bg-[#161616] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
+                        />
                       </div>
-
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="submit"
-                          disabled={creatingUser}
-                          className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-300 mb-1.5">الدور الوظيفي</label>
+                        <select
+                          value={newUserRole}
+                          onChange={(e) => handleRoleSelectForNew(e.target.value as UserRole)}
+                          className="w-full p-2.5 bg-[#161616] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-blue-500"
                         >
-                          {creatingUser ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                          <span>إنشاء المستخدم وحفظ الصلاحيات</span>
-                        </button>
+                          <option value="member">عضو</option>
+                          <option value="manager">مشرف قسم</option>
+                          <option value="viewer">مشاهد فقط</option>
+                          <option value="admin">مدير نظام</option>
+                        </select>
                       </div>
                     </div>
-                  </motion.form>
-                )}
-              </AnimatePresence>
 
-              {/* Kanban Users Board by Department */}
-              <div className="flex gap-4 overflow-x-auto pb-2 items-start">
+                    {/* Department Selection */}
+                    <div className="space-y-2">
+                      <label className="block text-xs text-gray-300 font-bold">
+                        الأقسام التابع لها المستخدم:
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {departments.map((d) => {
+                          const checked = newUserDepts.includes(d.id);
+                          return (
+                            <button
+                              key={d.id}
+                              type="button"
+                              onClick={() =>
+                                setNewUserDepts((prev) =>
+                                  prev.includes(d.id) ? prev.filter((x) => x !== d.id) : [...prev, d.id]
+                                )
+                              }
+                              className={`px-3 py-1.5 rounded-xl text-xs border flex items-center gap-1.5 transition-colors ${
+                                checked
+                                  ? 'bg-purple-500/25 border-purple-500 text-purple-200 font-bold'
+                                  : 'bg-[#181818] border-[#3E3E3E] text-gray-300 hover:border-gray-500'
+                              }`}
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full ${(DEPT_COLORS[d.color] || DEPT_COLORS.blue).dot}`}
+                              />
+                              <span>{d.name}</span>
+                              {checked && <Check className="w-3.5 h-3.5" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Board Access Permissions Selector */}
+                    <div className="space-y-2.5 bg-[#181818] border border-[#333333] rounded-2xl p-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <label className="block text-xs text-blue-300 font-bold flex items-center gap-1.5">
+                            <FolderKanban className="w-4 h-4 text-blue-400" />
+                            <span>تحديد البوردات المصرح بالدخول إليها ومستوى الصلاحية (تعديل / مشاهدة فقط):</span>
+                          </label>
+                          <p className="text-[11px] text-gray-400">
+                            اختر بورد أو أكثر يسمح بهذا العضو بالدخول إليها وحدد صلاحية التعديل أو المشاهدة فقط لكل بورد.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                        {boards.map((b) => {
+                          const isAllowed = Boolean(newUserBoardAccess[b.id]);
+                          const currentMode = newUserBoardAccess[b.id] || 'edit';
+                          const isClients = b.id === FIXED_CLIENTS_BOARD_ID || b.boardKind === 'clients';
+
+                          return (
+                            <div
+                              key={b.id}
+                              className={`p-3.5 rounded-xl border transition-all ${
+                                isAllowed
+                                  ? 'bg-[#222222] border-blue-500/60 shadow-sm'
+                                  : 'bg-[#1C1C1C] border-[#363636] opacity-75'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="flex items-center gap-2 cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={isAllowed}
+                                    onChange={() => toggleNewUserBoard(b.id)}
+                                    className="w-4 h-4 accent-blue-500 rounded cursor-pointer"
+                                  />
+                                  <span className="text-xs font-bold text-white">{b.title}</span>
+                                  {isClients && (
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                      خاص بالعملاء (مدير / سيلز)
+                                    </span>
+                                  )}
+                                </label>
+
+                                {isAllowed && (
+                                  <div className="flex items-center bg-[#141414] border border-[#404040] rounded-lg p-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setNewUserBoardMode(b.id, 'edit')}
+                                      className={`px-2.5 py-1 rounded text-[11px] font-bold transition-colors ${
+                                        currentMode === 'edit'
+                                          ? 'bg-blue-600 text-white'
+                                          : 'text-gray-400 hover:text-white'
+                                      }`}
+                                    >
+                                      تعديل
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setNewUserBoardMode(b.id, 'view')}
+                                      className={`px-2.5 py-1 rounded text-[11px] font-bold transition-colors ${
+                                        currentMode === 'view'
+                                          ? 'bg-amber-600 text-white'
+                                          : 'text-gray-400 hover:text-white'
+                                      }`}
+                                    >
+                                      مشاهدة فقط
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-2 border-t border-[#333333]">
+                      <button
+                        type="button"
+                        onClick={() => setShowAddUser(false)}
+                        className="px-4 py-2 rounded-xl border border-[#404040] text-xs text-gray-300 hover:bg-[#2A2A2A]"
+                      >
+                        إلغاء
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={creatingUser}
+                        className="px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-2 disabled:opacity-50 transition-colors"
+                      >
+                        {creatingUser ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                        <span>إنشاء المستخدم وحفظ صلاحيات البوردات</span>
+                      </button>
+                    </div>
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+
+            {/* Kanban Columns of Users by Department */}
+            <div className="space-y-4">
+              <h3 className="text-sm font-bold text-gray-200 flex items-center gap-2">
+                <Users className="w-4 h-4 text-blue-400" />
+                <span>قائمة المستخدمين وصلاحيات البوردات حسب الأقسام:</span>
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
                 {departments.map((dept) => {
                   const deptUsers = users.filter((u) => u.departmentIds.includes(dept.id));
                   const colTheme = DEPT_COLORS[dept.color] || DEPT_COLORS.blue;
                   return (
                     <div
                       key={dept.id}
-                      className={`min-w-[290px] max-w-[290px] bg-[#1D1D1D] border border-[#383838] border-t-4 ${colTheme.border} rounded-2xl p-3.5 space-y-3 shrink-0`}
+                      className={`bg-[#202020] border border-[#333333] border-t-4 ${colTheme.border} rounded-2xl p-4 space-y-3`}
                     >
-                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#323232]">
+                      <div className="flex items-center justify-between pb-2 border-b border-[#2E2E2E]">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className={`w-2.5 h-2.5 rounded-full ${colTheme.dot} flex-shrink-0`} />
+                          <span className={`w-2.5 h-2.5 rounded-full ${colTheme.dot} shrink-0`} />
                           <h4 className="text-sm font-bold text-white truncate">{dept.name}</h4>
                         </div>
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-[#2C2C2C] border border-[#424242] font-mono text-gray-300">
+                        <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#181818] border border-[#3E3E3E] font-mono text-gray-300">
                           {deptUsers.length}
                         </span>
                       </div>
 
-                      <div className="space-y-2.5 max-h-[420px] overflow-y-auto scrollbar-thin">
+                      <div className="space-y-3">
                         {deptUsers.length === 0 ? (
-                          <div className="text-center py-6 text-[11px] text-gray-500 border border-dashed border-[#343434] rounded-xl">
+                          <div className="text-center py-6 text-xs text-gray-500 border border-dashed border-[#343434] rounded-xl">
                             لا يوجد مستخدمون في هذا القسم
                           </div>
                         ) : (
@@ -1679,21 +1925,21 @@ export function UsersBoardModal({
                   );
                 })}
 
-                {/* Unassigned / System General Users Column */}
-                <div className="min-w-[290px] max-w-[290px] bg-[#1D1D1D] border border-[#383838] border-t-4 border-t-gray-500 rounded-2xl p-3.5 space-y-3 shrink-0">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#323232]">
+                {/* General / Unassigned Users */}
+                <div className="bg-[#202020] border border-[#333333] border-t-4 border-t-gray-500 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#2E2E2E]">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2.5 h-2.5 rounded-full bg-gray-400 flex-shrink-0" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-gray-400 shrink-0" />
                       <h4 className="text-sm font-bold text-white truncate">عام / بدون قسم محدد</h4>
                     </div>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-[#2C2C2C] border border-[#424242] font-mono text-gray-300">
+                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#181818] border border-[#3E3E3E] font-mono text-gray-300">
                       {unassignedUsers.length}
                     </span>
                   </div>
-                  <div className="space-y-2.5 max-h-[420px] overflow-y-auto scrollbar-thin">
+                  <div className="space-y-3">
                     {unassignedUsers.length === 0 ? (
-                      <div className="text-center py-6 text-[11px] text-gray-500 border border-dashed border-[#343434] rounded-xl">
-                        كل المستخدمين موزّعون على الأقسام
+                      <div className="text-center py-6 text-xs text-gray-500 border border-dashed border-[#343434] rounded-xl">
+                        كل المستخدمين مخصصون لأقسام
                       </div>
                     ) : (
                       unassignedUsers.map((u) => renderUserCard(u, 'unassigned'))
@@ -1701,209 +1947,215 @@ export function UsersBoardModal({
                   </div>
                 </div>
               </div>
-
-              {/* Pending Invites */}
-              {invites.length > 0 && (
-                <div className="bg-[#1D1D1D] border border-[#383838] rounded-2xl p-4 space-y-3">
-                  <h4 className="text-xs font-bold text-amber-300">دعوات بانتظار تسجيل دخول المستخدم</h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {invites.map((inv) => (
-                      <div
-                        key={inv.id}
-                        className="bg-[#262626] border border-[#3C3C3C] rounded-xl p-3 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold truncate">{inv.displayName}</div>
-                          <div className="text-[11px] text-gray-400 truncate" dir="ltr">
-                            {inv.email}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => void adminDeleteInvite(inv.id)}
-                          className="p-1.5 rounded-lg hover:bg-rose-500/20 text-gray-400 hover:text-rose-400"
-                          title="حذف الدعوة"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            /* Tab 2: Departments Manager */
-            <div className="space-y-5">
-              <form
-                onSubmit={handleAddDepartment}
-                className="bg-[#1D1D1D] border border-[#383838] rounded-2xl p-4 space-y-3"
-              >
-                <h3 className="text-sm font-bold text-purple-300 flex items-center gap-2">
-                  <Building2 className="w-4 h-4" />
-                  <span>إضافة قسم جديد</span>
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <input
-                    value={newDeptName}
-                    onChange={(e) => setNewDeptName(e.target.value)}
-                    placeholder="اسم القسم (مثال: المبيعات، الدعم الفني)..."
-                    className="p-2.5 bg-[#141414] border border-[#404040] rounded-xl text-xs text-white focus:outline-none focus:border-purple-500"
-                  />
-                  <select
-                    value={newDeptColor}
-                    onChange={(e) => setNewDeptColor(e.target.value)}
-                    className="p-2.5 bg-[#141414] border border-[#404040] rounded-xl text-xs text-white focus:outline-none focus:border-purple-500"
-                  >
-                    {Object.entries(DEPT_COLORS).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        لون القسم: {v.label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    value={newDeptDesc}
-                    onChange={(e) => setNewDeptDesc(e.target.value)}
-                    placeholder="وصف مختصر للقسم (اختياري)..."
-                    className="p-2.5 bg-[#141414] border border-[#404040] rounded-xl text-xs text-white focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={savingDept || !newDeptName.trim()}
-                    className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>إضافة القسم</span>
-                  </button>
-                </div>
-              </form>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {departments.map((d) => {
-                  const colTheme = DEPT_COLORS[d.color] || DEPT_COLORS.blue;
-                  const memberCount = users.filter((u) => u.departmentIds.includes(d.id)).length;
-                  const isEditing = editingDeptId === d.id;
-                  return (
-                    <div
-                      key={d.id}
-                      className={`bg-[#1D1D1D] border border-[#383838] border-t-4 ${colTheme.border} rounded-2xl p-4 space-y-2.5`}
-                    >
-                      {isEditing ? (
-                        <div className="space-y-2">
-                          <input
-                            value={editDeptName}
-                            onChange={(e) => setEditDeptName(e.target.value)}
-                            className="w-full p-2 bg-[#141414] border border-purple-500 rounded-lg text-xs text-white"
-                          />
-                          <select
-                            value={editDeptColor}
-                            onChange={(e) => setEditDeptColor(e.target.value)}
-                            className="w-full p-2 bg-[#141414] border border-[#404040] rounded-lg text-xs text-white"
-                          >
-                            {Object.entries(DEPT_COLORS).map(([k, v]) => (
-                              <option key={k} value={k}>
-                                {v.label}
-                              </option>
-                            ))}
-                          </select>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => void handleSaveEditDept(d.id)}
-                              className="px-3 py-1 rounded-lg bg-purple-600 text-white text-xs"
-                            >
-                              حفظ
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingDeptId(null)}
-                              className="px-3 py-1 rounded-lg bg-[#333333] text-gray-300 text-xs"
-                            >
-                              إلغاء
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className={`w-2.5 h-2.5 rounded-full ${colTheme.dot}`} />
-                              <h4 className="text-sm font-bold text-white truncate">{d.name}</h4>
-                            </div>
-                            <span className="text-[11px] text-gray-400">{memberCount} أعضاء</span>
-                          </div>
-                          {d.description && (
-                            <p className="text-xs text-gray-400 leading-relaxed">{d.description}</p>
-                          )}
-                          <div className="pt-2 border-t border-[#323232] flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingDeptId(d.id);
-                                setEditDeptName(d.name);
-                                setEditDeptColor(d.color);
-                              }}
-                              className="text-xs text-blue-300 hover:text-blue-200 flex items-center gap-1"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>تعديل</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void deleteDepartmentFromFirestore(d.id)}
-                              className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>حذف</span>
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* Inline Edit User Sub-Modal */}
+            {/* Pending Invites */}
+            {invites.length > 0 && (
+              <div className="bg-[#202020] border border-[#333333] rounded-2xl p-4 sm:p-5 space-y-3">
+                <h4 className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Mail className="w-4 h-4" />
+                  <span>دعوات معلقة بانتظار تسجيل دخول العضو</span>
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {invites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="bg-[#262626] border border-[#3C3C3C] rounded-xl p-3 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{inv.displayName}</div>
+                        <div className="text-[11px] text-gray-400 truncate" dir="ltr">
+                          {inv.email}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void adminDeleteInvite(inv.id)}
+                        className="p-1.5 rounded-lg hover:bg-rose-500/20 text-gray-400 hover:text-rose-400"
+                        title="حذف الدعوة"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* Departments Manager Tab */
+          <div className="space-y-6">
+            <form
+              onSubmit={handleAddDepartment}
+              className="bg-[#202020] border border-[#333333] rounded-2xl p-5 space-y-4"
+            >
+              <h3 className="text-sm font-bold text-purple-300 flex items-center gap-2">
+                <Building2 className="w-4 h-4" />
+                <span>إضافة قسم عمل جديد</span>
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input
+                  value={newDeptName}
+                  onChange={(e) => setNewDeptName(e.target.value)}
+                  placeholder="اسم القسم (مثال: المبيعات، التصميم)..."
+                  className="p-2.5 bg-[#141414] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-purple-500"
+                />
+                <select
+                  value={newDeptColor}
+                  onChange={(e) => setNewDeptColor(e.target.value)}
+                  className="p-2.5 bg-[#141414] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-purple-500"
+                >
+                  {Object.entries(DEPT_COLORS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      لون القسم: {v.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={newDeptDesc}
+                  onChange={(e) => setNewDeptDesc(e.target.value)}
+                  placeholder="وصف مختصر للقسم (اختياري)..."
+                  className="p-2.5 bg-[#141414] border border-[#3E3E3E] rounded-xl text-xs text-white focus:outline-none focus:border-purple-500"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingDept || !newDeptName.trim()}
+                  className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة القسم</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {departments.map((d) => {
+                const colTheme = DEPT_COLORS[d.color] || DEPT_COLORS.blue;
+                const memberCount = users.filter((u) => u.departmentIds.includes(d.id)).length;
+                const isEditing = editingDeptId === d.id;
+                return (
+                  <div
+                    key={d.id}
+                    className={`bg-[#202020] border border-[#333333] border-t-4 ${colTheme.border} rounded-2xl p-4 space-y-3`}
+                  >
+                    {isEditing ? (
+                      <div className="space-y-2.5">
+                        <input
+                          value={editDeptName}
+                          onChange={(e) => setEditDeptName(e.target.value)}
+                          className="w-full p-2 bg-[#141414] border border-purple-500 rounded-lg text-xs text-white"
+                        />
+                        <select
+                          value={editDeptColor}
+                          onChange={(e) => setEditDeptColor(e.target.value)}
+                          className="w-full p-2 bg-[#141414] border border-[#404040] rounded-lg text-xs text-white"
+                        >
+                          {Object.entries(DEPT_COLORS).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveEditDept(d.id)}
+                            className="px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-bold"
+                          >
+                            حفظ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingDeptId(null)}
+                            className="px-3 py-1.5 rounded-lg bg-[#333333] text-gray-300 text-xs"
+                          >
+                            إلغاء
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className={`w-2.5 h-2.5 rounded-full ${colTheme.dot}`} />
+                            <h4 className="text-sm font-bold text-white truncate">{d.name}</h4>
+                          </div>
+                          <span className="text-xs text-gray-400 font-mono">{memberCount} أعضاء</span>
+                        </div>
+                        {d.description && (
+                          <p className="text-xs text-gray-400 leading-relaxed">{d.description}</p>
+                        )}
+                        <div className="pt-2 border-t border-[#303030] flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingDeptId(d.id);
+                              setEditDeptName(d.name);
+                              setEditDeptColor(d.color);
+                            }}
+                            className="text-xs text-blue-300 hover:text-blue-200 flex items-center gap-1 font-semibold"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>تعديل</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteDepartmentFromFirestore(d.id)}
+                            className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>حذف</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Edit User Modal Dialog */}
       {editingUser && (
         <div
-          className="fixed inset-0 bg-black/75 flex items-center justify-center z-[60] p-4"
+          className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[70] p-4"
           onClick={() => setEditingUser(null)}
         >
           <div
-            className="bg-[#262626] border border-[#444444] rounded-2xl w-[480px] max-w-[95vw] p-5 space-y-4 text-white"
+            className="bg-[#222222] border border-[#444444] rounded-2xl w-[600px] max-w-[95vw] max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 text-white"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">تعديل صلاحيات وأقسام: {editingUser.displayName}</h3>
+            <div className="flex items-center justify-between pb-3 border-b border-[#363636]">
+              <div>
+                <h3 className="text-base font-bold">تعديل المستخدم: {editingUser.displayName}</h3>
+                <p className="text-xs text-gray-400">{editingUser.email}</p>
+              </div>
               <button
                 type="button"
                 onClick={() => setEditingUser(null)}
-                className="p-1 text-gray-400 hover:text-white"
+                className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-[#333333]"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="space-y-4 text-xs">
               <div>
-                <label className="block text-gray-400 mb-1">الاسم</label>
+                <label className="block text-gray-300 font-semibold mb-1">الاسم</label>
                 <input
                   value={editingUser.displayName}
                   onChange={(e) => setEditingUser({ ...editingUser, displayName: e.target.value })}
-                  className="w-full p-2.5 bg-[#1A1A1A] border border-[#404040] rounded-xl text-white"
+                  className="w-full p-2.5 bg-[#161616] border border-[#3E3E3E] rounded-xl text-white text-xs focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-gray-400 mb-1">الدور</label>
+                  <label className="block text-gray-300 font-semibold mb-1">الدور الوظيفي</label>
                   <select
                     value={editingUser.role}
                     disabled={editingUser.uid === currentAdminUid}
@@ -1915,7 +2167,7 @@ export function UsersBoardModal({
                         permissions: { ...DEFAULT_ROLE_PERMISSIONS[nextRole] },
                       });
                     }}
-                    className="w-full p-2.5 bg-[#1A1A1A] border border-[#404040] rounded-xl text-white disabled:opacity-60"
+                    className="w-full p-2.5 bg-[#161616] border border-[#3E3E3E] rounded-xl text-white text-xs disabled:opacity-50"
                   >
                     <option value="member">عضو</option>
                     <option value="manager">مشرف قسم</option>
@@ -1925,24 +2177,25 @@ export function UsersBoardModal({
                 </div>
 
                 <div>
-                  <label className="block text-gray-400 mb-1">حالة الحساب</label>
+                  <label className="block text-gray-300 font-semibold mb-1">حالة الحساب</label>
                   <button
                     type="button"
                     disabled={editingUser.uid === currentAdminUid}
                     onClick={() => setEditingUser({ ...editingUser, active: !editingUser.active })}
-                    className={`w-full p-2.5 rounded-xl border font-bold ${
+                    className={`w-full p-2.5 rounded-xl border font-bold text-xs ${
                       editingUser.active
                         ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
                         : 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-                    } disabled:opacity-60`}
+                    } disabled:opacity-50`}
                   >
                     {editingUser.active ? 'نشط ومفعّل' : 'موقوف مؤقتاً'}
                   </button>
                 </div>
               </div>
 
+              {/* Department assignment */}
               <div>
-                <label className="block text-gray-300 font-bold mb-1.5">الأقسام المحددة للمستخدم:</label>
+                <label className="block text-gray-300 font-bold mb-1.5">الأقسام المحددة:</label>
                 <div className="flex flex-wrap gap-2">
                   {departments.map((d) => {
                     const selected = editingUser.departmentIds.includes(d.id);
@@ -1958,61 +2211,98 @@ export function UsersBoardModal({
                               : [...editingUser.departmentIds, d.id],
                           })
                         }
-                        className={`px-2.5 py-1 rounded-lg border flex items-center gap-1.5 ${
+                        className={`px-3 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs ${
                           selected
                             ? 'bg-purple-500/25 border-purple-500 text-purple-200 font-bold'
-                            : 'bg-[#1D1D1D] border-[#404040] text-gray-400'
+                            : 'bg-[#181818] border-[#3E3E3E] text-gray-400'
                         }`}
                       >
                         <span>{d.name}</span>
-                        {selected && <Check className="w-3 h-3" />}
+                        {selected && <Check className="w-3.5 h-3.5" />}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div>
-                <label className="block text-gray-300 font-bold mb-1.5">صلاحيات العمل:</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { key: 'canCreateCards', label: 'إنشاء كروت' },
-                      { key: 'canEditCards', label: 'تعديل كروت' },
-                      { key: 'canMoveCards', label: 'نقل الكروت' },
-                      { key: 'canDeleteCards', label: 'حذف كروت' },
-                    ] as const
-                  ).map((perm) => (
-                    <label
-                      key={perm.key}
-                      className="flex items-center gap-2 p-2 rounded-lg bg-[#1D1D1D] border border-[#3B3B3B] cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={editingUser.permissions[perm.key]}
-                        onChange={(e) =>
-                          setEditingUser({
-                            ...editingUser,
-                            permissions: {
-                              ...editingUser.permissions,
-                              [perm.key]: e.target.checked,
-                            },
-                          })
-                        }
-                        className="accent-blue-500"
-                      />
-                      <span>{perm.label}</span>
-                    </label>
-                  ))}
+              {/* Board Access Permissions Selector */}
+              <div className="space-y-2 bg-[#181818] border border-[#383838] rounded-xl p-3.5">
+                <label className="block text-blue-300 font-bold text-xs flex items-center gap-1.5">
+                  <FolderKanban className="w-4 h-4 text-blue-400" />
+                  <span>تحديد البوردات المسموحة لهذا المستخدم وصلاحيته:</span>
+                </label>
+                <p className="text-[11px] text-gray-400">
+                  حدد البوردات التي يحق لهذا المستخدم الوصول إليها، واختر هل صلاحيته &quot;تعديل&quot; أم &quot;مشاهدة فقط&quot;.
+                </p>
+
+                <div className="space-y-2 pt-1 max-h-48 overflow-y-auto pr-1">
+                  {boards.map((b) => {
+                    const isAllowed = Boolean(editingBoardAccess[b.id]);
+                    const currentMode = editingBoardAccess[b.id] || 'edit';
+                    const isClients = b.id === FIXED_CLIENTS_BOARD_ID || b.boardKind === 'clients';
+
+                    return (
+                      <div
+                        key={b.id}
+                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                          isAllowed
+                            ? 'bg-[#222222] border-blue-500/50'
+                            : 'bg-[#161616] border-[#343434] opacity-70'
+                        }`}
+                      >
+                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={isAllowed}
+                            onChange={() => toggleEditUserBoard(b.id)}
+                            className="w-4 h-4 accent-blue-500 rounded cursor-pointer"
+                          />
+                          <span className="text-xs font-bold text-white">{b.title}</span>
+                          {isClients && (
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                              العملاء
+                            </span>
+                          )}
+                        </label>
+
+                        {isAllowed && (
+                          <div className="flex items-center bg-[#141414] border border-[#3E3E3E] rounded-lg p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditUserBoardMode(b.id, 'edit')}
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${
+                                currentMode === 'edit'
+                                  ? 'bg-blue-600 text-white'
+                                  : 'text-gray-400 hover:text-white'
+                              }`}
+                            >
+                              تعديل
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditUserBoardMode(b.id, 'view')}
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${
+                                currentMode === 'view'
+                                  ? 'bg-amber-600 text-white'
+                                  : 'text-gray-400 hover:text-white'
+                              }`}
+                            >
+                              مشاهدة فقط
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#363636]">
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#363636]">
               <button
                 type="button"
                 onClick={() => setEditingUser(null)}
-                className="px-4 py-2 rounded-xl border border-[#444444] text-xs text-gray-300"
+                className="px-4 py-2 rounded-xl border border-[#444444] text-xs text-gray-300 hover:bg-[#2A2A2A]"
               >
                 إلغاء
               </button>
@@ -2020,7 +2310,7 @@ export function UsersBoardModal({
                 type="button"
                 disabled={savingUser}
                 onClick={() => void handleSaveEditUser()}
-                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50"
+                className="px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50"
               >
                 {savingUser ? 'جاري الحفظ...' : 'حفظ التعديلات'}
               </button>
@@ -2028,6 +2318,66 @@ export function UsersBoardModal({
           </div>
         </div>
       )}
+
+      {/* Confirmation Modal for Purging Boards */}
+      {showPurgeConfirm && (
+        <div
+          className="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center z-[80] p-4"
+          onClick={() => !purgingBoards && setShowPurgeConfirm(false)}
+        >
+          <div
+            className="bg-[#222222] border-2 border-rose-500/60 rounded-2xl w-[480px] max-w-[95vw] p-6 space-y-4 text-white text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+
+            <h3 className="text-base sm:text-lg font-bold text-white">
+              تأكيد حذف جميع البوردات والإبقاء على بورد العملاء فقط
+            </h3>
+
+            <p className="text-xs text-gray-300 leading-relaxed text-right bg-[#1A1A1A] p-3 rounded-xl border border-[#383838]">
+              بناءً على طلبك، سيتم حذف كل البوردات الأخرى وكافة كروتها من الفايربيز نهائياً ما عدا بورد العملاء الثابت، وسيقتصر ظهور بورد العملاء فقط على المدير وفريق المبيعات (Sales).
+              <br />
+              <strong className="text-rose-400">هذا الإجراء نهائي ولا يمكن التراجع عنه.</strong>
+            </p>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                disabled={purgingBoards}
+                onClick={() => void handlePurgeBoards()}
+                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              >
+                {purgingBoards ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                <span>نعم، نفّذ الحذف الآن</span>
+              </button>
+              <button
+                type="button"
+                disabled={purgingBoards}
+                onClick={() => setShowPurgeConfirm(false)}
+                className="px-5 py-2.5 rounded-xl border border-[#444444] text-xs text-gray-300 hover:bg-[#2A2A2A]"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Keep UsersBoardModal wrapper for backwards compatibility
+export function UsersBoardModal(props: UsersManagementPageProps & { isOpen?: boolean; onClose?: () => void }) {
+  if (props.isOpen === false) return null;
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#181818]">
+      <UsersManagementPage
+        {...props}
+        onBack={props.onBack || props.onClose || (() => {})}
+      />
     </div>
   );
 }
