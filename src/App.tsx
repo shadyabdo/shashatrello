@@ -1554,7 +1554,7 @@ function TaskDetailsPage({
       </header>
 
       {/* Main Page Workspace */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 pb-24 md:pb-8">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 md:pl-20 py-6 sm:py-8 pb-24 md:pb-8">
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8 items-start">
           {/* Main Content Area */}
           <div className="space-y-6">
@@ -4112,7 +4112,7 @@ function BoardView({
       </header>
 
       {/* Board Columns Area */}
-      <div className="flex-1 overflow-x-auto p-4 sm:p-6 pb-24 md:pb-6">
+      <div className="flex-1 overflow-x-auto p-4 sm:p-6 md:pl-20 pb-24 md:pb-6">
         {(isClients || isAdmin) && (
           <div className="md:hidden mb-3 flex items-center gap-2">
             {isClients && (
@@ -4530,7 +4530,7 @@ function HomeScreen({
       </AnimatePresence>
 
       {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24 md:pb-8">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 md:pl-20 py-6 sm:py-8 pb-24 md:pb-8">
         {isAdmin && (
           <div className="md:hidden flex flex-wrap items-center gap-2 mb-5">
             <button
@@ -5767,9 +5767,9 @@ function TaskFlowApp() {
                 <div className="relative group">
                   <button
                     type="button"
-                    onClick={() => setShowUsersBoard(true)}
+                    onClick={() => setShowUsersBoard((prev) => !prev)}
                     aria-label="بورد المستخدمين والأقسام"
-                    className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border ${
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       showUsersBoard
                         ? 'bg-blue-600 text-white border-blue-400 shadow-lg shadow-blue-600/25'
                         : 'bg-[#2A2A2A] hover:bg-blue-600/20 text-blue-400 hover:text-blue-300 border-[#3E3E3E] hover:border-blue-500/50'
@@ -5778,7 +5778,10 @@ function TaskFlowApp() {
                     <Users className="w-5 h-5" />
                   </button>
                   {/* Hover-Only Popover */}
-                  <div className="pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-out absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right">
+                  <div
+                    role="tooltip"
+                    className="invisible pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:visible group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right"
+                  >
                     <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-[#222222] border-l border-b border-[#444444]" />
                     <div className="text-xs font-bold text-white flex items-center gap-1.5">
                       <Users className="w-3.5 h-3.5 text-blue-400" />
@@ -5796,9 +5799,12 @@ function TaskFlowApp() {
                 <div className="relative group">
                   <button
                     type="button"
-                    onClick={() => setShowParentCardModal(true)}
+                    onClick={() => {
+                      setShowUsersBoard(false);
+                      setShowParentCardModal(true);
+                    }}
                     aria-label="إضافة كارت أب"
-                    className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border ${
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                       showParentCardModal
                         ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg shadow-emerald-600/25'
                         : 'bg-[#2A2A2A] hover:bg-emerald-600/20 text-emerald-400 hover:text-emerald-300 border-[#3E3E3E] hover:border-emerald-500/50'
@@ -5807,7 +5813,10 @@ function TaskFlowApp() {
                     <FolderTree className="w-5 h-5" />
                   </button>
                   {/* Hover-Only Popover */}
-                  <div className="pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-out absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right">
+                  <div
+                    role="tooltip"
+                    className="invisible pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:visible group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right"
+                  >
                     <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-[#222222] border-l border-b border-[#444444]" />
                     <div className="text-xs font-bold text-white flex items-center gap-1.5">
                       <FolderTree className="w-3.5 h-3.5 text-emerald-400" />
@@ -5826,7 +5835,7 @@ function TaskFlowApp() {
                   type="button"
                   onClick={() => setShowFontModal(true)}
                   aria-label="تغيير خط الموقع"
-                  className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border ${
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     showFontModal
                       ? 'bg-amber-600 text-white border-amber-400 shadow-lg shadow-amber-600/25'
                       : 'bg-[#2A2A2A] hover:bg-amber-600/20 text-amber-400 hover:text-amber-300 border-[#3E3E3E] hover:border-amber-500/50'
@@ -5835,7 +5844,10 @@ function TaskFlowApp() {
                   <Type className="w-5 h-5" />
                 </button>
                 {/* Hover-Only Popover */}
-                <div className="pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-out absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right">
+                <div
+                  role="tooltip"
+                  className="invisible pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:visible group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right"
+                >
                   <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-[#222222] border-l border-b border-[#444444]" />
                   <div className="text-xs font-bold text-white flex items-center gap-1.5">
                     <Type className="w-3.5 h-3.5 text-amber-400" />
@@ -5849,31 +5861,37 @@ function TaskFlowApp() {
 
               {/* 4. حذف كل اللوحات ما عدا العملاء */}
               {isAdmin && (
-                <div className="relative group">
-                  <button
-                    type="button"
-                    onClick={() => setShowGlobalPurgeConfirm(true)}
-                    aria-label="حذف كل اللوحات ما عدا العملاء"
-                    className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border ${
-                      showGlobalPurgeConfirm
-                        ? 'bg-rose-600 text-white border-rose-400 shadow-lg shadow-rose-600/25'
-                        : 'bg-[#2A2A2A] hover:bg-rose-600/20 text-rose-400 hover:text-rose-300 border-[#3E3E3E] hover:border-rose-500/50'
-                    }`}
-                  >
-                    <Trash2 className="w-5 h-5" />
-                  </button>
-                  {/* Hover-Only Popover */}
-                  <div className="pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-out absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right">
-                    <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-[#222222] border-l border-b border-[#444444]" />
-                    <div className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
-                      <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                      <span>حذف كل اللوحات ما عدا العملاء</span>
+                <>
+                  <div className="w-6 h-px bg-[#383838] my-0.5" />
+                  <div className="relative group">
+                    <button
+                      type="button"
+                      onClick={() => setShowGlobalPurgeConfirm(true)}
+                      aria-label="حذف كل اللوحات ما عدا العملاء"
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+                        showGlobalPurgeConfirm
+                          ? 'bg-rose-600 text-white border-rose-400 shadow-lg shadow-rose-600/25'
+                          : 'bg-[#2A2A2A] hover:bg-rose-600/20 text-rose-400 hover:text-rose-300 border-[#3E3E3E] hover:border-rose-500/50'
+                      }`}
+                    >
+                      <Trash2 className="w-5 h-5" />
+                    </button>
+                    {/* Hover-Only Popover */}
+                    <div
+                      role="tooltip"
+                      className="invisible pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:visible group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right"
+                    >
+                      <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-[#222222] border-l border-b border-[#444444]" />
+                      <div className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
+                        <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                        <span>حذف كل اللوحات ما عدا العملاء</span>
+                      </div>
+                      <p className="text-[11px] text-gray-400 mt-0.5">
+                        حذف كافة اللوحات الإضافية والإبقاء على لوحة العملاء فقط
+                      </p>
                     </div>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      حذف كافة اللوحات الإضافية والإبقاء على لوحة العملاء فقط
-                    </p>
                   </div>
-                </div>
+                </>
               )}
             </aside>
 
