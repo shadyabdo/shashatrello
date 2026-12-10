@@ -857,7 +857,7 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
 
   const isAdmin = isBootstrapped || hasAdminDoc;
   const displayName =
-    clampString(user.displayName || email.split('@')[0] || 'مستخدم TaskFlow', 120) || 'مستخدم TaskFlow';
+    clampString(user.displayName || email.split('@')[0] || 'مستخدم شوشة', 120) || 'مستخدم شوشة';
 
   // Auto-provision admin registry & starter departments on first admin login
   if (isBootstrapped && !hasAdminDoc) {
@@ -1468,7 +1468,7 @@ export async function adminCreateUserInSystem(
     }
 
     await sendNotificationInFirestore(newUid, {
-      title: 'تم إنشاء حسابك في TaskFlow',
+      title: 'تم إنشاء حسابك في إدارة مهام شوشة',
       message: `أضافك المدير بصلاحية (${input.role === 'admin' ? 'مدير' : input.role === 'manager' ? 'مشرف' : input.role === 'member' ? 'عضو' : 'مشاهد'}).`,
       type: 'permission',
     });

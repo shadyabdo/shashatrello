@@ -138,6 +138,7 @@ import { getUserFontPreference, applyFontToDOM } from './fontManager';
 import { MobileBottomNav } from './MobileBottomNav';
 import { ParentCardModal, type ParentCardModalData } from './ParentCardModal';
 import { SmoothDropdown } from './SmoothDropdown';
+import { AdaptiveCardImage } from './AdaptiveCardImage';
 
 const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -348,10 +349,17 @@ function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () 
     }, 550);
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-[72] overflow-y-auto bg-[#181818] text-white flex flex-col">
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="imgbb-settings-page"
+          initial={{ opacity: 0, y: 12, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 8, scale: 0.985 }}
+          transition={{ duration: 0.26, ease: SMOOTH_EASE }}
+          className="fixed inset-0 z-[72] overflow-y-auto bg-[#181818] text-white flex flex-col"
+        >
       <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-3.5">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -438,7 +446,9 @@ function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () 
           </div>
         </section>
       </main>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -933,10 +943,17 @@ function MoveCardModal({
     }
   }, [selectedBoardId, boards, currentBoardId, currentColumnId, selectedColumnId]);
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-[72] overflow-y-auto bg-[#181818] text-white flex flex-col">
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="move-card-page"
+          initial={{ opacity: 0, y: 12, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 8, scale: 0.985 }}
+          transition={{ duration: 0.26, ease: SMOOTH_EASE }}
+          className="fixed inset-0 z-[72] overflow-y-auto bg-[#181818] text-white flex flex-col"
+        >
       <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-3.5">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -1051,7 +1068,9 @@ function MoveCardModal({
           </button>
         </div>
       </main>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -1663,39 +1682,20 @@ function TaskDetailsPage({
             <AnimatePresence mode="wait" initial={false}>
               {card.imageUrl ? (
                 <motion.div
-                  key="cover-image"
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  transition={{ duration: 0.2, ease: SMOOTH_EASE }}
-                  className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A]"
+                  key={`cover-image-${card.imageUrl}`}
+                  initial={{ opacity: 0, scale: 0.97, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.97, y: -6 }}
+                  transition={{ duration: 0.26, ease: SMOOTH_EASE }}
                 >
-                  <img
+                  <AdaptiveCardImage
                     src={card.imageUrl}
                     alt={card.title}
-                    className="w-full h-44 sm:h-64 lg:h-72 object-cover"
+                    variant="details"
+                    canEdit={canEdit}
+                    onChangeImage={() => fileInputRef.current?.click()}
+                    onRemove={() => onUpdateCard({ imageUrl: undefined })}
                   />
-                  {canEdit && (
-                    <div className="absolute top-3 left-3 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 bg-[#161616]/85 hover:bg-[#161616] text-white text-xs font-semibold rounded-xl backdrop-blur-sm transition-colors border border-white/15"
-                        title="تغيير الصورة"
-                      >
-                        <ImagePlus className="w-3.5 h-3.5 text-blue-400" />
-                        <span>تغيير</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateCard({ imageUrl: undefined })}
-                        className="min-h-[38px] min-w-[38px] flex items-center justify-center bg-[#161616]/85 hover:bg-rose-600 text-white rounded-xl backdrop-blur-sm transition-colors border border-white/15"
-                        title="إزالة الصورة"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
                 </motion.div>
               ) : canEdit ? (
                 <motion.button
@@ -2882,33 +2882,24 @@ function SortableCard({
               </div>
             )}
 
-            {/* Cover Image */}
+            {/* Cover Image (Natural aspect ratio + color-adaptive frosted glass blur + Lightbox on click) */}
             <AnimatePresence initial={false}>
               {card.imageUrl && (
                 <motion.div
-                  initial={{ opacity: 0, height: 0, marginBottom: 0 }}
-                  animate={{ opacity: 1, height: 'auto', marginBottom: 10 }}
-                  exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-                  transition={{ duration: 0.22, ease: SMOOTH_EASE }}
-                  className="relative rounded-lg overflow-hidden bg-black/40"
+                  key={`card-img-${card.imageUrl}`}
+                  initial={{ opacity: 0, height: 0, marginBottom: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, height: 'auto', marginBottom: 10, scale: 1 }}
+                  exit={{ opacity: 0, height: 0, marginBottom: 0, scale: 0.95 }}
+                  transition={{ duration: 0.26, ease: SMOOTH_EASE }}
+                  className="overflow-hidden"
                 >
-                  <img
+                  <AdaptiveCardImage
                     src={card.imageUrl}
                     alt={card.title}
-                    className="w-full max-h-36 object-cover rounded-lg"
-                    loading="lazy"
+                    variant="card"
+                    canEdit={canEdit}
+                    onRemove={() => onUpdateCard(card.id, columnId, { imageUrl: undefined })}
                   />
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onUpdateCard(card.id, columnId, { imageUrl: undefined });
-                    }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="absolute top-1 left-1 p-1 bg-black/70 hover:bg-rose-600 rounded-full transition-colors text-white"
-                    title="إزالة الصورة"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -3287,11 +3278,9 @@ function CardOverlay({ card }: { card: Card }) {
   return (
     <div className="board-card p-3.5 drag-overlay select-none" style={{ width: '270px' }}>
       {card.imageUrl && (
-        <img
-          src={card.imageUrl}
-          alt={card.title}
-          className="w-full max-h-36 object-cover rounded-lg mb-2"
-        />
+        <div className="mb-2">
+          <AdaptiveCardImage src={card.imageUrl} alt={card.title} variant="overlay" />
+        </div>
       )}
       <p className="text-sm font-semibold text-white">{card.title}</p>
       {(card.clientCode || card.clientPhone) && (
@@ -4326,14 +4315,19 @@ function BoardView({
   return (
     <div className="h-screen flex flex-col trello-board-bg overflow-hidden text-white">
       {/* Top Header (Desktop/Tablet only - Mobile relies on bottom navigation) */}
-      <header className="hidden md:flex bg-[#242424] border-b border-[#333333] px-4 sm:px-5 py-3.5 items-center justify-between gap-3">
+      <header className="hidden md:flex bg-[#242424] border-b border-[#333333] px-4 sm:px-5 py-3 items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="flex items-center gap-2 p-2 rounded-xl text-gray-300 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] transition-colors flex-shrink-0"
-            title="العودة للصفحة الرئيسية"
+            className="flex items-center gap-2 p-1.5 pr-1.5 pl-2.5 rounded-xl text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] transition-colors flex-shrink-0"
+            title="إدارة مهام شوشة - العودة للصفحة الرئيسية"
           >
-            <Home className="w-4 h-4" />
+            <img
+              src="/assets/aistudio/image_da75e260.png"
+              alt="إدارة مهام شوشة"
+              className="w-7 h-7 rounded-lg object-cover border border-[#4A4A4A]"
+            />
+            <Home className="w-4 h-4 text-blue-400" />
           </button>
 
           {isEditingTitle && isAdmin && !isFixed ? (
@@ -4779,19 +4773,23 @@ function HomeScreen({
 
   return (
     <div className="min-h-screen bg-transparent text-white">
-      {/* Header (Desktop/Tablet only - Mobile relies on bottom navigation) */}
-      <header className="hidden md:block bg-[#242424] border-b border-[#333333]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
+      {/* Header (Responsive across Mobile, Tablet, and Desktop) */}
+      <header className="bg-[#242424] border-b border-[#333333]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="bg-blue-600 p-2.5 rounded-xl text-white flex-shrink-0">
-              <BoardIcon className="w-5 h-5" />
-            </div>
+            <img
+              src="/assets/aistudio/image_da75e260.png"
+              alt="إدارة مهام شوشة"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover border border-[#444444] flex-shrink-0 shadow-sm"
+            />
             <div className="min-w-0">
-              <h1 className="text-xl font-bold text-white tracking-tight">TaskFlow</h1>
-              <p className="text-xs text-gray-400 truncate">
+              <h1 className="text-base sm:text-xl font-bold text-white tracking-tight truncate">
+                إدارة مهام شوشة
+              </h1>
+              <p className="text-[11px] sm:text-xs text-gray-400 truncate">
                 {isAdmin
-                  ? 'لوحة تحكم المدير · إدارة الأقسام والصلاحيات'
-                  : 'مساحة العمل السحابية · الأقسام والمهام المصرح بها'}
+                  ? 'حسام شوشة بيت المطبوعات · لوحة تحكم المدير'
+                  : 'حسام شوشة بيت المطبوعات · مساحة العمل والمهام'}
               </p>
             </div>
           </div>
@@ -4800,7 +4798,7 @@ function HomeScreen({
             {isAdmin && (
               <button
                 onClick={() => setIsCreating(true)}
-                className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors flex items-center gap-2"
+                className="hidden md:flex bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors items-center gap-2"
               >
                 <Plus className="w-4 h-4" />
                 <span>لوحة جديدة</span>
@@ -6144,10 +6142,10 @@ function TaskFlowApp() {
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={viewKey}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+            initial={{ opacity: 0, y: 10, scale: 0.992 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.992 }}
+            transition={{ duration: 0.24, ease: SMOOTH_EASE }}
           >
             {renderContent()}
           </motion.div>

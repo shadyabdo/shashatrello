@@ -89,7 +89,7 @@ export function FontSelectorModal({
             style={{ fontFamily: activeFont.cssFamily }}
           >
             <h2 className="text-lg sm:text-2xl font-bold text-white leading-snug">
-              TaskFlow · إدارة المهام والمشاريع بوضوح وسلاسة
+              إدارة مهام شوشة · إدارة المهام والمشاريع بوضوح وسلاسة
             </h2>
             <p className="text-sm text-gray-300 leading-relaxed">
               هذا نص تجريبي لمعاينة شكل القوائم والعناوين وتفاصيل المهام والأرقام (1234567890) بالخط المختار لحسابك الشخصي.
