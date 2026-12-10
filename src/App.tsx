@@ -85,6 +85,7 @@ import {
   canUserSeeColumn,
   computeCardVisibleTo,
   getUserBoardPermission,
+  purgeAllWorkspaceBoards,
   purgeAllBoardsExceptClients,
   createCardWithMultiBoardSync,
   updateCardAndSyncSiblingsInFirestore,
@@ -124,7 +125,10 @@ import {
 import {
   AuthScreen,
   NotificationsBell,
+  NotificationsPage,
+  PurgeBoardsPage,
   VisibilityControlModal,
+  UsersManagementPage,
   UsersBoardModal,
   UserHeaderBadge,
   DEPT_COLORS,
@@ -306,7 +310,7 @@ export async function uploadImageWithFallback(file: File | Blob): Promise<string
   return localUrl;
 }
 
-// Settings modal for configuring Image options & optional ImgBB API key (Tuned for #1F1F1F)
+// Dedicated Full Page for Image Upload Settings & optional ImgBB API key
 function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const [key, setKey] = useState(getCustomImgbbApiKey());
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -332,7 +336,7 @@ function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () 
     setSavedSuccess(true);
     setTimeout(() => {
       onClose();
-    }, 600);
+    }, 550);
   };
 
   const handleClear = () => {
@@ -341,110 +345,100 @@ function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () 
     setSavedSuccess(true);
     setTimeout(() => {
       onClose();
-    }, 600);
+    }, 550);
   };
 
-  return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-          onClick={onClose}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 8 }}
-            transition={{ duration: 0.22, ease: SMOOTH_EASE }}
-            className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-[440px] max-w-[92vw] text-white"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <KeyRound className="w-5 h-5 text-blue-400" />
-                إعدادات رفع وحفظ الصور
-              </h3>
-              <button
-                onClick={onClose}
-                className="p-1 hover:bg-[#333333] rounded-lg text-gray-400 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+  if (!isOpen) return null;
 
-            <div className="bg-[#1C1C1C] border border-emerald-500/30 rounded-xl p-3.5 mb-4 text-xs text-gray-300 space-y-1.5">
-              <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                <Check className="w-4 h-4" />
-                <span>الحفظ المباشر الذكي مفعل تلقائياً</span>
-              </div>
-              <p className="text-gray-400 leading-relaxed">
-                يمكنك رفع الصور من جهازك، سحبها وإفلاتها مباشرة، أو لصقها عبر (Ctrl+V) بدون الحاجة لأي مفاتيح أو إعدادات خارجية.
+  return (
+    <div className="fixed inset-0 z-[72] overflow-y-auto bg-[#181818] text-white flex flex-col">
+      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-3.5">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
+            >
+              <ArrowRight className="w-4 h-4 text-blue-400" />
+              <span>رجوع</span>
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-lg font-bold text-white flex items-center gap-2 truncate">
+                <KeyRound className="w-4 h-4 sm:w-5 sm:h-5 text-blue-400 shrink-0" />
+                <span className="truncate">إعدادات رفع وحفظ الصور</span>
+              </h1>
+              <p className="text-[11px] text-gray-400 hidden sm:block">
+                التحكم بطريقة حفظ صور أغلفة المهام والمفتاح السحابي الاختياري
               </p>
             </div>
+          </div>
+        </div>
+      </header>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                  مفتاح ImgBB السحابي (اختياري فقط)
-                </label>
-                <p className="text-xs text-gray-400 mb-2 leading-relaxed">
-                  إذا أردت رفع الصور إلى سحابة ImgBB الخارجية بدلاً من الحفظ المدمج، ضع المفتاح هنا. يمكنك تركه فارغاً.
-                </p>
-                <input
-                  value={key}
-                  onChange={(e) => setKey(e.target.value)}
-                  placeholder="اتركه فارغاً للاعتماد على الرفع المباشر الفوري..."
-                  dir="ltr"
-                  className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs focus:outline-none focus:border-blue-500 font-mono text-white placeholder-gray-500"
-                />
-              </div>
+      <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-8 md:pl-20 py-6 sm:py-10 pb-28 md:pb-12">
+        <section className="bg-[#222222] border border-[#383838] rounded-2xl p-5 sm:p-7 space-y-5">
+          <div className="bg-[#191919] border border-emerald-500/30 rounded-xl p-4 text-xs sm:text-sm text-gray-300 space-y-1.5">
+            <div className="flex items-center gap-2 text-emerald-400 font-bold">
+              <Check className="w-4 h-4" />
+              <span>الحفظ المباشر الذكي مفعل تلقائياً</span>
             </div>
+            <p className="text-gray-400 leading-relaxed">
+              يمكنك رفع الصور من جهازك، سحبها وإفلاتها مباشرة، أو لصقها عبر (Ctrl+V) بدون الحاجة لأي مفاتيح أو إعدادات خارجية.
+            </p>
+          </div>
 
-            <AnimatePresence>
-              {savedSuccess && (
-                <motion.div
-                  initial={{ opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  className="mt-3 text-xs text-emerald-400 font-medium flex items-center gap-1.5"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>تم حفظ الإعدادات بنجاح!</span>
-                </motion.div>
-              )}
-            </AnimatePresence>
+          <div className="space-y-2">
+            <label className="block text-xs sm:text-sm font-bold text-gray-200">
+              مفتاح ImgBB السحابي (اختياري فقط)
+            </label>
+            <p className="text-xs text-gray-400 leading-relaxed">
+              إذا أردت رفع الصور إلى سحابة ImgBB الخارجية بدلاً من الحفظ المدمج، ضع المفتاح هنا. يمكنك تركه فارغاً.
+            </p>
+            <input
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="اتركه فارغاً للاعتماد على الرفع المباشر الفوري..."
+              dir="ltr"
+              className="w-full min-h-[44px] px-3.5 py-2.5 bg-[#161616] border border-[#444444] rounded-xl text-sm focus:outline-none focus:border-blue-500 font-mono text-white placeholder-gray-500"
+            />
+          </div>
 
-            <div className="flex gap-2.5 mt-5">
-              <button
-                onClick={handleSave}
-                className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium text-sm transition-colors"
-              >
-                حفظ
-              </button>
-              {key && (
-                <button
-                  onClick={handleClear}
-                  className="px-3 py-2.5 border border-rose-500/40 text-rose-300 hover:bg-rose-500/15 rounded-xl text-xs font-medium transition-colors"
-                  title="مسح المفتاح والاعتماد على الرفع المباشر"
-                >
-                  مسح المفتاح
-                </button>
-              )}
-              <button
-                onClick={onClose}
-                className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] text-sm transition-colors"
-              >
-                إغلاق
-              </button>
+          {savedSuccess && (
+            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs sm:text-sm text-emerald-300 font-medium flex items-center gap-2">
+              <Check className="w-4 h-4" />
+              <span>تم حفظ الإعدادات بنجاح!</span>
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+          )}
+
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3 pt-2 border-t border-[#323232]">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] px-5 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] text-sm transition-colors"
+            >
+              إلغاء والعودة
+            </button>
+            {key && (
+              <button
+                type="button"
+                onClick={handleClear}
+                className="min-h-[44px] px-4 py-2.5 border border-rose-500/40 text-rose-300 hover:bg-rose-500/15 rounded-xl text-sm font-medium transition-colors"
+              >
+                مسح المفتاح
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSave}
+              className="min-h-[44px] px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold text-sm transition-colors"
+            >
+              حفظ الإعدادات
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }
 
@@ -736,7 +730,7 @@ const createStarterBoardTemplate = (): Board => ({
   ],
 });
 
-// Smooth Board Switcher Popup Modal (بدون ظل)
+// Dedicated Full Page for Board Switcher
 function BoardSwitcherModal({
   isOpen,
   boards,
@@ -752,8 +746,11 @@ function BoardSwitcherModal({
   onGoHome: () => void;
   onClose: () => void;
 }) {
+  const [searchQuery, setSearchQuery] = useState('');
+
   useEffect(() => {
     if (!isOpen) return;
+    setSearchQuery('');
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -761,131 +758,131 @@ function BoardSwitcherModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  if (!isOpen) return null;
+
+  const filteredBoards = boards.filter((b) =>
+    b.title.toLowerCase().includes(searchQuery.trim().toLowerCase())
+  );
+
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-[75] p-4"
-          onClick={onClose}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 8 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-5 sm:p-6 w-[440px] max-w-[94vw] text-white"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400">
-                  <ArrowLeftRight className="w-4 h-4" />
-                </div>
-                <span>التنقل بين البوردات</span>
-              </h3>
-              <button
-                onClick={onClose}
-                className="p-1.5 hover:bg-[#333333] rounded-xl text-gray-400 hover:text-white transition-colors"
-                title="إغلاق"
-              >
-                <X className="w-5 h-5" />
-              </button>
+    <div className="min-h-screen bg-[#181818] text-white flex flex-col">
+      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-3.5">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
+            >
+              <ArrowRight className="w-4 h-4 text-blue-400" />
+              <span>رجوع</span>
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-lg font-bold text-white flex items-center gap-2 truncate">
+                <ArrowLeftRight className="w-4 h-4 sm:w-5 sm:h-5 text-blue-400 shrink-0" />
+                <span className="truncate">التنقل بين البوردات</span>
+              </h1>
+              <p className="text-[11px] text-gray-400 hidden sm:block">
+                اختر اللوحة المستهدفة للانتقال إليها مباشرة أو ارجع للوحة الرئيسية
+              </p>
             </div>
+          </div>
 
-            <p className="text-xs text-gray-400 mb-3.5">
-              اختر البورد المستهدف للانتقال إليه مباشرة
-            </p>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onGoHome();
+            }}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#444444] text-xs font-bold text-gray-200 hover:text-white flex items-center gap-1.5 shrink-0 transition-colors"
+          >
+            <Home className="w-4 h-4 text-blue-400" />
+            <span>كل البوردات</span>
+          </button>
+        </div>
+      </header>
 
-            <div className="space-y-2 max-h-[55vh] overflow-y-auto scrollbar-thin pl-1">
-              {boards.map((b) => {
-                const isCurrent = b.id === currentBoardId;
-                const isClients = isClientsBoard(b);
-                const totalCards = b.columns.reduce((acc, col) => acc + col.cards.length, 0);
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectBoard(b.id);
-                      onClose();
-                    }}
-                    className={`w-full text-right p-3.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
-                      isCurrent
-                        ? 'bg-blue-600/15 border-blue-500/50 text-white'
-                        : isClients
-                        ? 'bg-[#1F1F1F] hover:bg-[#303030] border-amber-500/35 hover:border-amber-400/60 text-gray-200'
-                        : 'bg-[#1F1F1F] hover:bg-[#303030] border-[#383838] hover:border-[#555555] text-gray-200'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${
-                          isCurrent ? 'bg-blue-400' : isClients ? 'bg-amber-400' : 'bg-gray-500'
-                        }`}
-                      />
-                      <div className="min-w-0">
-                        <div className="font-bold text-sm truncate flex items-center gap-2">
-                          <span>{b.title}</span>
-                          {isClients && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35">
-                              <Pin className="w-2.5 h-2.5" />
-                              ثابت
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-gray-400 flex items-center gap-2 mt-0.5">
-                          <span>{b.columns.length} قوائم</span>
-                          <span>·</span>
-                          <span>{isClients ? `${totalCards} عملاء` : `${totalCards} مهام`}</span>
-                        </div>
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-8 md:pl-20 py-6 pb-28 md:pb-12 space-y-5">
+        <div className="relative">
+          <Search className="w-4 h-4 text-gray-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="ابحث باسم البورد..."
+            className="w-full min-h-[44px] pr-10 pl-4 py-2.5 bg-[#222222] border border-[#3E3E3E] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+          />
+        </div>
+
+        {filteredBoards.length === 0 ? (
+          <div className="bg-[#222222] border border-dashed border-[#3C3C3C] rounded-2xl p-10 text-center text-sm text-gray-400">
+            لا توجد بوردات مطابقة للبحث.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredBoards.map((b) => {
+              const isCurrent = b.id === currentBoardId;
+              const isClients = isClientsBoard(b);
+              const totalCards = b.columns.reduce((acc, col) => acc + col.cards.length, 0);
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectBoard(b.id);
+                    onClose();
+                  }}
+                  className={`text-right p-4 sm:p-5 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                    isCurrent
+                      ? 'bg-blue-600/15 border-blue-500/60 text-white'
+                      : isClients
+                      ? 'bg-[#222222] hover:bg-[#2A2A2A] border-amber-500/40 hover:border-amber-400/70 text-gray-200'
+                      : 'bg-[#222222] hover:bg-[#2A2A2A] border-[#383838] hover:border-blue-500/50 text-gray-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-3 h-3 rounded-full shrink-0 ${
+                        isCurrent ? 'bg-blue-400' : isClients ? 'bg-amber-400' : 'bg-gray-500'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm sm:text-base truncate flex items-center gap-2">
+                        <span className="truncate">{b.title}</span>
+                        {isClients && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 shrink-0">
+                            <Pin className="w-2.5 h-2.5" />
+                            ثابت
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-gray-400 flex items-center gap-2 mt-1 tabular-nums">
+                        <span>{b.columns.length} قوائم</span>
+                        <span>·</span>
+                        <span>{isClients ? `${totalCards} عملاء` : `${totalCards} مهام`}</span>
                       </div>
                     </div>
+                  </div>
 
-                    {isCurrent ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-300 border border-blue-500/40 flex-shrink-0">
-                        <Check className="w-3 h-3" />
-                        الحالي
-                      </span>
-                    ) : (
-                      <ArrowLeft className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-2.5 mt-5 pt-4 border-t border-[#363636]">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onGoHome();
-                }}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] rounded-xl text-xs font-medium text-gray-200 hover:text-white transition-colors"
-              >
-                <Home className="w-3.5 h-3.5" />
-                <span>عرض كل البوردات</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2.5 border border-[#444444] rounded-xl text-xs text-gray-300 hover:bg-[#333333] transition-colors"
-              >
-                إغلاق
-              </button>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+                  {isCurrent ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-300 border border-blue-500/40 shrink-0">
+                      <Check className="w-3.5 h-3.5" />
+                      الحالي
+                    </span>
+                  ) : (
+                    <ArrowLeft className="w-4 h-4 text-gray-400 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
 
-// Move Card Modal (بدون ظل)
+// Dedicated Full Page for Moving a Card Across Boards / Columns
 function MoveCardModal({
   isOpen,
   card,
@@ -931,111 +928,145 @@ function MoveCardModal({
   useEffect(() => {
     if (availableColumns.length > 0 && !availableColumns.some((c) => c.id === selectedColumnId)) {
       setSelectedColumnId(availableColumns[0].id);
+    } else if (availableColumns.length === 0) {
+      setSelectedColumnId('');
     }
   }, [selectedBoardId, boards, currentBoardId, currentColumnId, selectedColumnId]);
 
-  return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-          onClick={onClose}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.94, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 8 }}
-            transition={{ duration: 0.22, ease: SMOOTH_EASE }}
-            className="bg-[#262626] border border-[#3E3E3E] rounded-2xl p-6 w-96 max-w-[92vw] text-white"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <Layers className="w-5 h-5 text-blue-400" />
-                نقل المهمة
-              </h3>
-              <button
-                onClick={onClose}
-                className="p-1 hover:bg-[#333333] rounded-lg text-gray-400 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-sm text-gray-300 mb-4 truncate">نقل: «{card.title}»</p>
+  if (!isOpen) return null;
 
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
-                  اختر اللوحة
-                </label>
-                <SmoothDropdown
-                  value={selectedBoardId}
-                  onChange={(val) => {
-                    setSelectedBoardId(val);
+  return (
+    <div className="fixed inset-0 z-[72] overflow-y-auto bg-[#181818] text-white flex flex-col">
+      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-3.5">
+        <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
+            >
+              <ArrowRight className="w-4 h-4 text-blue-400" />
+              <span>رجوع</span>
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-lg font-bold text-white flex items-center gap-2 truncate">
+                <Layers className="w-4 h-4 sm:w-5 sm:h-5 text-blue-400 shrink-0" />
+                <span className="truncate">نقل المهمة: {card.title}</span>
+              </h1>
+              <p className="text-[11px] text-gray-400 hidden sm:block">
+                اختر اللوحة المستهدفة والقائمة التي تريد نقل المهمة إليها
+              </p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-8 md:pl-20 py-6 pb-28 md:pb-12 space-y-6">
+        {/* Step 1: Select Destination Board */}
+        <section className="bg-[#222222] border border-[#363636] rounded-2xl p-5 sm:p-6 space-y-4">
+          <h2 className="text-sm font-bold text-white">1. اختر اللوحة المستهدفة</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {boards.map((b) => {
+              const selected = b.id === selectedBoardId;
+              const isClients = isClientsBoard(b);
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedBoardId(b.id);
                     setSelectedColumnId('');
                   }}
-                  options={boards.map((b) => ({
-                    value: b.id,
-                    label: b.title,
-                    dotClassName: isClientsBoard(b) ? 'bg-amber-400' : 'bg-blue-400',
-                  }))}
-                />
-              </div>
+                  className={`min-h-[52px] text-right px-4 py-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                    selected
+                      ? 'bg-blue-600/20 border-blue-500 text-white'
+                      : 'bg-[#181818] border-[#363636] text-gray-300 hover:border-[#505050]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                        isClients ? 'bg-amber-400' : 'bg-blue-400'
+                      }`}
+                    />
+                    <span className="text-sm font-bold truncate">{b.title}</span>
+                  </div>
+                  {selected && <Check className="w-4 h-4 text-blue-400 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
-              <div>
-                <label className="block text-xs font-semibold uppercase text-gray-400 mb-1.5">
-                  اختر القائمة
-                </label>
-                <SmoothDropdown
-                  value={selectedColumnId}
-                  onChange={setSelectedColumnId}
-                  placeholder="اختر القائمة..."
-                  options={availableColumns.map((c) => ({
-                    value: c.id,
-                    label: c.title,
-                  }))}
-                />
-              </div>
+        {/* Step 2: Select Destination Column */}
+        <section className="bg-[#222222] border border-[#363636] rounded-2xl p-5 sm:p-6 space-y-4">
+          <h2 className="text-sm font-bold text-white">2. اختر القائمة المستهدفة</h2>
+          {availableColumns.length === 0 ? (
+            <p className="text-xs sm:text-sm text-gray-400 py-6 text-center border border-dashed border-[#383838] rounded-xl">
+              لا توجد قوائم أخرى متاحة للنقل داخل هذه اللوحة. اختر لوحة أخرى بالأعلى.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {availableColumns.map((c) => {
+                const selected = c.id === selectedColumnId;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedColumnId(c.id)}
+                    className={`min-h-[48px] text-right px-4 py-3 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                      selected
+                        ? 'bg-emerald-600/20 border-emerald-500 text-emerald-100 font-bold'
+                        : 'bg-[#181818] border-[#363636] text-gray-300 hover:border-[#505050]'
+                    }`}
+                  >
+                    <span className="text-sm truncate">{c.title}</span>
+                    {selected && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                  </button>
+                );
+              })}
             </div>
+          )}
+        </section>
 
-            <div className="flex gap-2.5 mt-6">
-              <button
-                onClick={() => {
-                  if (selectedColumnId) {
-                    onMove(selectedBoardId, selectedColumnId);
-                  }
-                }}
-                disabled={!selectedColumnId}
-                className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                نقل
-              </button>
-              <button
-                onClick={onClose}
-                className="px-4 py-2.5 border border-[#444444] rounded-xl text-gray-300 hover:bg-[#333333] transition-colors"
-              >
-                إلغاء
-              </button>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] px-5 py-2.5 border border-[#444444] rounded-xl text-sm text-gray-300 hover:bg-[#303030] transition-colors"
+          >
+            إلغاء
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (selectedColumnId) {
+                onMove(selectedBoardId, selectedColumnId);
+              }
+            }}
+            disabled={!selectedColumnId}
+            className="min-h-[44px] px-7 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            تأكيد نقل المهمة
+          </button>
+        </div>
+      </main>
+    </div>
   );
 }
 
-// Sortable Sub-Card Item for TaskDetailsPage
+// Sortable Sub-Card Item for TaskDetailsPage (Fully Responsive Mobile/Tablet/Desktop)
 function SortableSubCardItem({
   sub,
+  canEdit,
+  canDelete,
   onToggleComplete,
   onOpenCard,
   onDeleteSubCard,
 }: {
   sub: Card;
+  canEdit: boolean;
+  canDelete: boolean;
   onToggleComplete: () => void;
   onOpenCard: () => void;
   onDeleteSubCard: () => void;
@@ -1074,7 +1105,7 @@ function SortableSubCardItem({
         className="overflow-hidden"
       >
         <div
-          className={`group flex items-center gap-3 p-3.5 bg-[#2A2A2A] hover:bg-[#333333] border border-[#404040] hover:border-blue-500/45 border-r-4 ${
+          className={`group flex flex-col sm:flex-row sm:items-center gap-3 p-3.5 bg-[#2A2A2A] hover:bg-[#323232] border border-[#404040] hover:border-blue-500/45 border-r-4 ${
             sub.completed
               ? 'border-r-emerald-500/80 opacity-85'
               : sub.priority === 'high'
@@ -1084,87 +1115,98 @@ function SortableSubCardItem({
               : 'border-r-blue-500/70'
           } rounded-xl transition-all`}
         >
-          <button
-            type="button"
-            {...attributes}
-            {...listeners}
-            className="p-1 text-gray-400 hover:text-white cursor-grab active:cursor-grabbing flex-shrink-0"
-            title="سحب لإعادة الترتيب"
-          >
-            <GripVertical className="w-4 h-4" />
-          </button>
-
-          {/* Checkbox to toggle done */}
-          <input
-            type="checkbox"
-            checked={!!sub.completed}
-            onChange={onToggleComplete}
-            className="w-4 h-4 accent-emerald-500 cursor-pointer rounded flex-shrink-0"
-          />
-
-          {/* Title and metadata */}
-          <div
-            onClick={onOpenCard}
-            className="flex-1 min-w-0 cursor-pointer"
-          >
-            <p
-              className={`text-sm font-semibold transition-colors group-hover:text-blue-300 ${
-                sub.completed ? 'line-through text-gray-400' : 'text-white'
-              }`}
+          {/* Row 1: Grip + Checkbox + Title & Metadata */}
+          <div className="flex items-start gap-2.5 flex-1 min-w-0">
+            <button
+              type="button"
+              {...attributes}
+              {...listeners}
+              className="p-1.5 -mr-1 text-gray-400 hover:text-white cursor-grab active:cursor-grabbing shrink-0 touch-none"
+              title="سحب لإعادة الترتيب"
             >
-              {sub.title}
-            </p>
+              <GripVertical className="w-4 h-4" />
+            </button>
 
-            <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs text-gray-300">
-              <span
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
-                  sub.completed
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                    : 'bg-[#202020] text-gray-400 border-[#383838]'
+            <input
+              type="checkbox"
+              checked={!!sub.completed}
+              disabled={!canEdit}
+              onChange={onToggleComplete}
+              className="mt-1 w-4 h-4 accent-emerald-500 cursor-pointer rounded shrink-0 disabled:opacity-50"
+            />
+
+            <div
+              onClick={onOpenCard}
+              className="flex-1 min-w-0 cursor-pointer"
+            >
+              <p
+                className={`text-sm font-semibold leading-snug break-words transition-colors group-hover:text-blue-300 ${
+                  sub.completed ? 'line-through text-gray-400' : 'text-white'
                 }`}
               >
-                {sub.completed ? 'مكتمل' : 'قيد التنفيذ'}
-              </span>
-              {sub.priority && (
+                {sub.title}
+              </p>
+
+              <div className="mt-1.5 flex items-center gap-x-2 gap-y-1 flex-wrap text-[11px] text-gray-400">
                 <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[sub.priority].className}`}
+                  className={sub.completed ? 'text-emerald-300 font-medium' : 'text-gray-400'}
                 >
-                  {PRIORITY_META[sub.priority].label}
+                  {sub.completed ? 'مكتمل' : 'قيد التنفيذ'}
                 </span>
-              )}
-              {nestedStats.total > 0 && (
-                <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 bg-blue-500/20 px-1.5 py-0.5 rounded border border-blue-500/30">
-                  <Layers className="w-2.5 h-2.5" />
-                  {nestedStats.completed}/{nestedStats.total} كروت بالداخل
-                </span>
-              )}
-              {sub.checklist && sub.checklist.length > 0 && (
-                <span className="inline-flex items-center gap-1 text-[10px] text-purple-300 bg-purple-500/20 px-1.5 py-0.5 rounded border border-purple-500/30">
-                  <CheckSquare className="w-2.5 h-2.5" />
-                  {sub.checklist.filter((i) => i.done).length}/{sub.checklist.length}
-                </span>
-              )}
+                {sub.priority && (
+                  <>
+                    <span className="text-gray-600">·</span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${PRIORITY_META[sub.priority].className}`}
+                    >
+                      {PRIORITY_META[sub.priority].label}
+                    </span>
+                  </>
+                )}
+                {nestedStats.total > 0 && (
+                  <>
+                    <span className="text-gray-600">·</span>
+                    <span className="inline-flex items-center gap-1 text-blue-300 tabular-nums">
+                      <Layers className="w-3 h-3" />
+                      {nestedStats.completed}/{nestedStats.total}
+                    </span>
+                  </>
+                )}
+                {sub.checklist && sub.checklist.length > 0 && (
+                  <>
+                    <span className="text-gray-600">·</span>
+                    <span className="inline-flex items-center gap-1 text-purple-300 tabular-nums">
+                      <CheckSquare className="w-3 h-3" />
+                      {sub.checklist.filter((i) => i.done).length}/{sub.checklist.length}
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Action buttons */}
-          <div className="flex items-center gap-1 flex-shrink-0">
+          {/* Action buttons (full bottom row on mobile, compact inline on desktop) */}
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#363636] sm:pt-0 sm:border-t-0 shrink-0">
             <button
+              type="button"
               onClick={onOpenCard}
-              className="px-2.5 py-1.5 bg-[#202020] hover:bg-blue-600 text-gray-200 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1 transition-colors border border-[#3E3E3E]"
+              className="flex-1 sm:flex-none min-h-[38px] px-3 py-1.5 bg-[#202020] hover:bg-blue-600 text-gray-200 hover:text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border border-[#3E3E3E]"
               title="فتح صفحة هذا الكارت الفرعي"
             >
-              <span>فتح</span>
-              <ArrowLeft className="w-3 h-3 rtl:rotate-0" />
+              <span>فتح التفاصيل</span>
+              <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-0" />
             </button>
 
-            <button
-              onClick={onDeleteSubCard}
-              className="p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-colors"
-              title="حذف الكارت الفرعي"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            {canDelete && (
+              <button
+                type="button"
+                onClick={onDeleteSubCard}
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg border border-[#3A3A3A] sm:border-transparent transition-colors"
+                title="حذف الكارت الفرعي"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </motion.div>
@@ -1174,7 +1216,7 @@ function SortableSubCardItem({
 
 // ==========================================
 // DEDICATED FULL PAGE FOR TASK DETAILS
-// (صفحة مخصصة للمهمة بدلاً من popup بألوان #1F1F1F)
+// (صفحة متجاوبة بالكامل للهواتف والتابلت والكمبيوتر)
 // ==========================================
 function TaskDetailsPage({
   card,
@@ -1201,7 +1243,7 @@ function TaskDetailsPage({
   onUpdateCardVisibility,
   allBoards,
   onSyncCardToBoards,
-  onOpenFontSelector,
+  onOpenNotifications,
   onSignOut,
 }: {
   card: Card;
@@ -1228,7 +1270,7 @@ function TaskDetailsPage({
   onUpdateCardVisibility?: (nextVis: VisibilityConfig, notifyUsers?: boolean) => void;
   allBoards?: FirestoreBoardRecord[];
   onSyncCardToBoards?: (desiredBoardIds: string[]) => Promise<void>;
-  onOpenFontSelector?: () => void;
+  onOpenNotifications?: () => void;
   onSignOut: () => void;
 }) {
   const [editTitle, setEditTitle] = useState(card.title);
@@ -1256,7 +1298,7 @@ function TaskDetailsPage({
   const canDelete = isAdmin || permissions.canDeleteCards;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const subCardSensors = useSensors(
     useSensor(PointerSensor, {
@@ -1265,6 +1307,14 @@ function TaskDetailsPage({
       },
     })
   );
+
+  // Auto-resize title textarea so long Arabic titles wrap gracefully on narrow phones
+  useEffect(() => {
+    const el = titleTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [editTitle]);
 
   useEffect(() => {
     setEditTitle(card.title);
@@ -1418,10 +1468,11 @@ function TaskDetailsPage({
 
   const subCards = card.subCards || [];
   const subStats = getSubCardsStats(card);
+  const currentColumnId = allColumns.find((c) => c.title === columnTitle)?.id || '';
 
   return (
     <div
-      className={`min-h-screen bg-transparent text-white flex flex-col relative transition-colors ${
+      className={`min-h-screen w-full overflow-x-hidden bg-transparent text-white flex flex-col relative transition-colors ${
         isPageDragOver ? 'ring-4 ring-blue-500/50' : ''
       }`}
       onDragOver={(e) => {
@@ -1446,7 +1497,7 @@ function TaskDetailsPage({
         }
       }}
     >
-      {/* Visual drag-over banner */}
+      {/* Visual drag-over banner (when dragging an image file onto the page) */}
       <AnimatePresence>
         {isPageDragOver && (
           <motion.div
@@ -1454,54 +1505,104 @@ function TaskDetailsPage({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm border-4 border-dashed border-blue-400 flex flex-col items-center justify-center pointer-events-none p-4"
+            className="fixed inset-0 z-50 bg-[#141414]/90 backdrop-blur-sm border-4 border-dashed border-blue-400 flex flex-col items-center justify-center pointer-events-none p-4"
           >
-            <motion.div
-              initial={{ scale: 0.94, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.94, opacity: 0 }}
-              transition={{ duration: 0.2, ease: SMOOTH_EASE }}
-              className="bg-[#262626] border border-[#555555] px-8 py-6 rounded-2xl flex flex-col items-center gap-3 text-white text-center max-w-md"
-            >
+            <div className="bg-[#262626] border border-[#555555] px-8 py-6 rounded-2xl flex flex-col items-center gap-3 text-white text-center max-w-md">
               <ImagePlus className="w-12 h-12 text-blue-400 animate-bounce" />
               <h3 className="text-lg font-bold">أفلت الصورة هنا لتعيينها كغلاف لهذه المهمة</h3>
               <p className="text-xs text-gray-400">سيتم ضغط الصورة وحفظها فورياً بجودة عالية</p>
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Top Bar with Breadcrumbs & Actions (Desktop/Tablet only - Mobile relies on bottom navigation) */}
-      <header className="hidden md:flex sticky top-0 z-40 bg-[#252525] border-b border-[#363636] px-4 sm:px-8 py-3.5 items-center justify-between gap-4">
-        {/* Left: Back button & Breadcrumb path */}
+      {/* Compact Sticky Mobile Top Bar (< md) */}
+      <header className="md:hidden sticky top-0 z-30 bg-[#1F1F1F]/95 backdrop-blur-md border-b border-[#333333] px-3 py-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onBack}
+            className="min-h-[40px] px-3 py-2 rounded-xl bg-[#2A2A2A] active:bg-[#383838] border border-[#424242] text-gray-100 text-xs font-bold flex items-center gap-1 shrink-0"
+            title="رجوع"
+          >
+            <ArrowRight className="w-4 h-4 text-blue-400" />
+            <span>رجوع</span>
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] text-gray-400 truncate">
+              {boardTitle} / {columnTitle}
+            </div>
+            <div className="text-xs font-bold text-white truncate">{card.title}</div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {canEdit && (
+            <button
+              type="button"
+              onClick={handleToggleComplete}
+              className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border transition-colors ${
+                card.completed
+                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/45'
+                  : 'bg-[#2A2A2A] text-gray-300 border-[#424242]'
+              }`}
+              title={card.completed ? 'مكتملة' : 'تعيين كمكتملة'}
+            >
+              <Check className="w-4 h-4" />
+            </button>
+          )}
+
+          <NotificationsBell
+            notifications={notifications}
+            isAdmin={isAdmin}
+            users={users}
+            departments={departments}
+            onOpenPage={onOpenNotifications}
+          />
+
+          {canDelete && (
+            <button
+              type="button"
+              onClick={onDeleteCard}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-rose-400 hover:bg-rose-500/15 border border-rose-500/35"
+              title="حذف المهمة"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Full Top Bar with Breadcrumbs & Actions (Tablet & Desktop) */}
+      <header className="hidden md:flex sticky top-0 z-40 bg-[#242424]/95 backdrop-blur-md border-b border-[#363636] px-6 lg:px-8 py-3.5 items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium text-gray-200 hover:text-white bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] transition-colors flex-shrink-0"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium text-gray-200 hover:text-white bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] transition-colors shrink-0"
             title="الرجوع للوحة أو الكارت الأب"
           >
             <ArrowRight className="w-4 h-4 rtl:rotate-0" />
-            <span className="hidden sm:inline">رجوع</span>
+            <span>رجوع</span>
           </button>
 
           <nav className="flex items-center gap-1.5 text-xs sm:text-sm text-gray-400 overflow-x-auto scrollbar-thin py-1">
-            <span className="text-gray-400 hidden sm:inline">{boardTitle}</span>
-            <span className="text-gray-500 hidden sm:inline">/</span>
-            <span className="text-gray-300 font-medium">{columnTitle}</span>
+            <span className="text-gray-400 shrink-0">{boardTitle}</span>
+            <span className="text-gray-500">/</span>
+            <span className="text-gray-300 font-medium shrink-0">{columnTitle}</span>
 
             {path.map((item) => {
               const isCurrent = item.id === card.id;
               return (
-                <div key={item.id} className="flex items-center gap-1.5 flex-shrink-0">
+                <div key={item.id} className="flex items-center gap-1.5 shrink-0">
                   <span className="text-gray-500">/</span>
                   {isCurrent ? (
-                    <span className="font-semibold text-blue-400 max-w-[150px] sm:max-w-[200px] truncate">
+                    <span className="font-semibold text-blue-400 max-w-[200px] truncate">
                       {item.title}
                     </span>
                   ) : (
                     <button
                       onClick={() => onOpenCard(item.id)}
-                      className="hover:text-white text-gray-300 transition-colors max-w-[120px] truncate"
+                      className="hover:text-white text-gray-300 transition-colors max-w-[140px] truncate"
                     >
                       {item.title}
                     </button>
@@ -1512,12 +1613,11 @@ function TaskDetailsPage({
           </nav>
         </div>
 
-        {/* Right: Quick State Actions */}
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {canEdit && (
             <button
               onClick={handleToggleComplete}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all ${
                 card.completed
                   ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30'
                   : 'bg-[#303030] text-gray-200 hover:text-white border border-[#444444] hover:bg-[#3A3A3A]'
@@ -1543,6 +1643,7 @@ function TaskDetailsPage({
             isAdmin={isAdmin}
             users={users}
             departments={departments}
+            onOpenPage={onOpenNotifications}
           />
           <UserHeaderBadge
             profile={currentProfile}
@@ -1554,120 +1655,142 @@ function TaskDetailsPage({
       </header>
 
       {/* Main Page Workspace */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 md:pl-20 py-6 sm:py-8 pb-24 md:pb-8">
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-8 items-start">
-          {/* Main Content Area */}
-          <div className="space-y-6">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 md:pl-20 py-4 sm:py-6 lg:py-8 pb-28 md:pb-12">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-5 lg:gap-8 items-start">
+          {/* Primary Content Column */}
+          <div className="space-y-4 sm:space-y-6 min-w-0">
             {/* Cover Image Area */}
             <AnimatePresence mode="wait" initial={false}>
               {card.imageUrl ? (
                 <motion.div
                   key="cover-image"
-                  initial={{ opacity: 0, scale: 0.97 }}
+                  initial={{ opacity: 0, scale: 0.98 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.97 }}
-                  transition={{ duration: 0.22, ease: SMOOTH_EASE }}
-                  className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A] group max-h-80"
+                  exit={{ opacity: 0, scale: 0.98 }}
+                  transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                  className="relative rounded-2xl overflow-hidden bg-[#262626] border border-[#3A3A3A]"
                 >
                   <img
                     src={card.imageUrl}
                     alt={card.title}
-                    className="w-full h-64 sm:h-80 object-cover"
+                    className="w-full h-44 sm:h-64 lg:h-72 object-cover"
                   />
-                  <div className="absolute top-3 left-3 flex items-center gap-2">
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-black/75 hover:bg-black text-white text-xs font-medium rounded-xl backdrop-blur-sm transition-colors border border-white/10"
-                      title="تغيير الصورة"
-                    >
-                      <ImagePlus className="w-3.5 h-3.5 text-blue-400" />
-                      <span>تغيير</span>
-                    </button>
-                    <button
-                      onClick={() => onUpdateCard({ imageUrl: undefined })}
-                      className="p-1.5 bg-black/75 hover:bg-rose-600 text-white rounded-xl backdrop-blur-sm transition-colors border border-white/10"
-                      title="إزالة الصورة"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+                  {canEdit && (
+                    <div className="absolute top-3 left-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 bg-[#161616]/85 hover:bg-[#161616] text-white text-xs font-semibold rounded-xl backdrop-blur-sm transition-colors border border-white/15"
+                        title="تغيير الصورة"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5 text-blue-400" />
+                        <span>تغيير</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateCard({ imageUrl: undefined })}
+                        className="min-h-[38px] min-w-[38px] flex items-center justify-center bg-[#161616]/85 hover:bg-rose-600 text-white rounded-xl backdrop-blur-sm transition-colors border border-white/15"
+                        title="إزالة الصورة"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
                 </motion.div>
-              ) : (
-                <motion.div
+              ) : canEdit ? (
+                <motion.button
                   key="cover-empty"
+                  type="button"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: 0.18 }}
+                  transition={{ duration: 0.16 }}
                   onClick={() => fileInputRef.current?.click()}
-                  className="group border border-dashed border-[#444444] hover:border-blue-500/70 bg-[#262626]/70 hover:bg-[#262626] rounded-2xl p-6 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2"
+                  className="w-full group border border-dashed border-[#444444] hover:border-blue-500/70 bg-[#242424]/70 hover:bg-[#262626] rounded-2xl p-4 sm:p-6 text-center cursor-pointer transition-all flex items-center sm:flex-col justify-center gap-3 sm:gap-2"
                 >
-                  <div className="p-3 bg-[#333333] group-hover:bg-blue-600/20 text-gray-400 group-hover:text-blue-400 rounded-xl transition-colors">
-                    <ImagePlus className="w-6 h-6" />
+                  <div className="p-2.5 sm:p-3 bg-[#323232] group-hover:bg-blue-600/20 text-gray-400 group-hover:text-blue-400 rounded-xl transition-colors shrink-0">
+                    <ImagePlus className="w-5 h-5 sm:w-6 sm:h-6" />
                   </div>
-                  <div className="text-sm font-semibold text-gray-200 group-hover:text-white">
-                    إضافة صورة غلاف للمهمة
+                  <div className="text-right sm:text-center min-w-0">
+                    <div className="text-xs sm:text-sm font-semibold text-gray-200 group-hover:text-white">
+                      إضافة صورة غلاف للمهمة
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-gray-400 mt-0.5 hidden sm:block">
+                      انقر للاختيار من جهازك، أو اسحب الصورة هنا، أو الصقها بالحافظة (Ctrl+V)
+                    </p>
                   </div>
-                  <p className="text-xs text-gray-400">
-                    انقر للاختيار من جهازك، أو اسحب الصورة هنا، أو الصقها بالحافظة (Ctrl+V)
-                  </p>
-                </motion.div>
-              )}
+                </motion.button>
+              ) : null}
             </AnimatePresence>
 
-            {/* Title Section */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6">
-              <div className="flex items-center justify-between gap-2 mb-2 text-xs font-semibold text-gray-400 flex-wrap">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={onBack}
-                    className="md:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#333333] hover:bg-[#3E3E3E] border border-[#484848] text-blue-300 font-bold"
-                  >
-                    <ArrowRight className="w-3.5 h-3.5" />
-                    <span>رجوع</span>
-                  </button>
-                  <span className="px-2 py-0.5 rounded-md bg-[#333333] border border-[#444444] text-gray-200">
-                    {columnTitle}
-                  </span>
-                  {path.length > 1 && (
-                    <span className="text-blue-400 flex items-center gap-1 font-medium">
+            {/* Title & Hierarchy Card */}
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-6 space-y-3">
+              {/* Interactive Mobile Ancestor Breadcrumb Trail when inside nested sub-cards */}
+              {path.length > 1 && (
+                <div className="md:hidden flex items-center gap-1.5 overflow-x-auto scrollbar-thin pb-2 border-b border-[#343434] text-[11px]">
+                  {path.slice(0, -1).map((ancestor) => (
+                    <div key={ancestor.id} className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenCard(ancestor.id)}
+                        className="px-2 py-1 rounded-lg bg-[#1C1C1C] border border-[#3A3A3A] text-gray-300 hover:text-white max-w-[130px] truncate"
+                      >
+                        {ancestor.title}
+                      </button>
+                      <span className="text-gray-500">/</span>
+                    </div>
+                  ))}
+                  <span className="text-blue-400 font-semibold shrink-0">الكارت الحالي</span>
+                </div>
+              )}
+
+              {/* Unboxed Metadata Strip */}
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-400">
+                <span className="text-gray-200 font-semibold">{columnTitle}</span>
+                {path.length > 1 && (
+                  <>
+                    <span className="text-gray-600">·</span>
+                    <span className="text-blue-400 inline-flex items-center gap-1 font-medium">
                       <FolderTree className="w-3.5 h-3.5" />
                       كارت فرعي مستوى {path.length}
                     </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  {card.completed && (
-                    <span className="text-emerald-400 flex items-center gap-1 font-medium">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      مكتمل
-                    </span>
-                  )}
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={onDeleteCard}
-                      className="md:hidden p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15 border border-rose-500/30"
-                      title="حذف المهمة"
+                  </>
+                )}
+                {card.priority && (
+                  <>
+                    <span className="text-gray-600">·</span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${PRIORITY_META[card.priority].className}`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+                      <Flag className="w-3 h-3" />
+                      {PRIORITY_META[card.priority].label}
+                    </span>
+                  </>
+                )}
+                {card.completed && (
+                  <>
+                    <span className="text-gray-600">·</span>
+                    <span className="text-emerald-400 inline-flex items-center gap-1 font-semibold">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      مكتملة
+                    </span>
+                  </>
+                )}
               </div>
 
+              {/* Wrapping Editable Title */}
               <div className="flex items-start gap-3">
                 <input
                   type="checkbox"
                   checked={!!card.completed}
                   disabled={!canEdit}
                   onChange={handleToggleComplete}
-                  className="mt-2 w-5 h-5 accent-emerald-500 cursor-pointer rounded disabled:opacity-50"
+                  className="mt-1.5 w-5 h-5 accent-emerald-500 cursor-pointer rounded shrink-0 disabled:opacity-50"
                 />
-                <div className="flex-1">
-                  <input
-                    ref={titleInputRef}
+                <div className="flex-1 min-w-0">
+                  <textarea
+                    ref={titleTextareaRef}
+                    rows={1}
                     value={editTitle}
                     readOnly={!canEdit}
                     onChange={(e) => setEditTitle(e.target.value)}
@@ -1675,25 +1798,102 @@ function TaskDetailsPage({
                       if (canEdit) saveTitle();
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && canEdit) {
+                      if (e.key === 'Enter' && !e.shiftKey && canEdit) {
+                        e.preventDefault();
                         saveTitle();
-                        titleInputRef.current?.blur();
+                        titleTextareaRef.current?.blur();
                       }
                     }}
                     placeholder={isClients && path.length === 1 ? 'اسم العميل...' : 'عنوان المهمة...'}
-                    className={`w-full text-xl sm:text-2xl font-bold bg-transparent text-white border-b border-transparent focus:border-blue-500 focus:outline-none transition-colors py-1 ${
+                    className={`w-full resize-none overflow-hidden text-lg sm:text-2xl font-bold leading-snug bg-transparent text-white border-b border-transparent focus:border-blue-500 focus:outline-none transition-colors py-0.5 ${
                       card.completed ? 'line-through text-gray-400' : ''
                     }`}
                   />
                 </div>
               </div>
-            </div>
+            </section>
+
+            {/* Mobile & Tablet Quick Properties Strip (< lg) — No scrolling needed to update status/priority/date */}
+            <section className="lg:hidden bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-400 mb-1.5">
+                    القائمة الحالية
+                  </label>
+                  <SmoothDropdown
+                    value={currentColumnId}
+                    disabled={!canMove}
+                    onChange={onMoveToColumn}
+                    options={allColumns.map((col) => ({
+                      value: col.id,
+                      label: col.title,
+                    }))}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-400 mb-1.5">
+                    تاريخ الاستحقاق
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={card.dueDate ? card.dueDate.slice(0, 10) : ''}
+                      onChange={(e) =>
+                        onUpdateCard({
+                          dueDate: e.target.value ? new Date(e.target.value).toISOString() : undefined,
+                        })
+                      }
+                      dir="ltr"
+                      className="flex-1 min-w-0 min-h-[42px] px-3 py-2 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs sm:text-sm text-white focus:outline-none focus:border-blue-500 disabled:opacity-50"
+                    />
+                    {canEdit && card.dueDate && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateCard({ dueDate: undefined })}
+                        className="min-h-[42px] px-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-300 shrink-0"
+                      >
+                        إزالة
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-gray-400 mb-1.5">
+                  الأولوية
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['low', 'medium', 'high'] as const).map((p) => {
+                    const active = card.priority === p;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => onUpdateCard({ priority: active ? undefined : p })}
+                        className={`min-h-[42px] flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold border transition-all disabled:opacity-50 ${
+                          active
+                            ? `${PRIORITY_META[p].className} ring-1 ring-current`
+                            : 'bg-[#1C1C1C] text-gray-300 border-[#444444] hover:bg-[#303030]'
+                        }`}
+                      >
+                        <Flag className="w-3.5 h-3.5 shrink-0" />
+                        <span>{PRIORITY_META[p].label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
 
             {/* Client Details Section (for Clients board or cards with client info) */}
             {(isClients || card.clientCode || card.clientPhone) && path.length === 1 && (
-              <section className="bg-[#262626] border border-amber-500/35 rounded-2xl p-5 sm:p-6 space-y-4">
+              <section className="bg-[#262626] border border-amber-500/35 rounded-2xl p-4 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
                     <UserCheck className="w-4 h-4 text-amber-400" />
                     <span>بيانات العميل</span>
                   </h3>
@@ -1701,7 +1901,7 @@ function TaskDetailsPage({
                     <button
                       type="button"
                       onClick={() => handleCopyClientField(card.clientCode || '', 'code')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold transition-colors"
+                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold transition-colors"
                       title="نسخ كود العميل"
                     >
                       <Hash className="w-3.5 h-3.5" />
@@ -1715,18 +1915,18 @@ function TaskDetailsPage({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-[11px] font-medium text-gray-400 mb-1.5">
                       كود العميل (تلقائي)
                     </label>
-                    <div className="flex items-center justify-between px-3 py-2.5 bg-[#1C1C1C] border border-[#3C3C3C] rounded-xl text-sm font-mono text-amber-300">
-                      <span>{card.clientCode || 'غير معين'}</span>
+                    <div className="min-h-[44px] flex items-center justify-between px-3.5 py-2.5 bg-[#1C1C1C] border border-[#3C3C3C] rounded-xl text-sm font-mono text-amber-300">
+                      <span className="truncate">{card.clientCode || 'غير معين'}</span>
                       {card.clientCode && (
                         <button
                           type="button"
                           onClick={() => handleCopyClientField(card.clientCode || '', 'code')}
-                          className="text-gray-400 hover:text-white transition-colors"
+                          className="p-1 text-gray-400 hover:text-white transition-colors shrink-0"
                           title="نسخ الكود"
                         >
                           {copiedField === 'code' ? (
@@ -1752,7 +1952,7 @@ function TaskDetailsPage({
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
+                      <div className="relative flex-1 min-w-0">
                         <Phone className="w-4 h-4 text-gray-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="tel"
@@ -1770,14 +1970,14 @@ function TaskDetailsPage({
                           }}
                           placeholder="أدخل رقم تليفون العميل..."
                           dir="ltr"
-                          className="w-full pr-9 pl-3 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white font-mono placeholder-gray-500 focus:outline-none focus:border-amber-500"
+                          className="w-full min-h-[44px] pr-9 pl-3 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white font-mono placeholder-gray-500 focus:outline-none focus:border-amber-500"
                         />
                       </div>
                       {canEdit && editPhone.trim() !== (card.clientPhone || '') && (
                         <button
                           type="button"
                           onClick={handleSavePhone}
-                          className="px-3 py-2.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors flex-shrink-0"
+                          className="min-h-[44px] px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors shrink-0"
                         >
                           حفظ
                         </button>
@@ -1786,7 +1986,7 @@ function TaskDetailsPage({
                         <button
                           type="button"
                           onClick={() => handleCopyClientField(editPhone.trim(), 'phone')}
-                          className="p-2.5 bg-[#1C1C1C] hover:bg-[#333333] border border-[#444444] rounded-xl text-gray-300 hover:text-white transition-colors"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-[#1C1C1C] hover:bg-[#333333] border border-[#444444] rounded-xl text-gray-300 hover:text-white transition-colors shrink-0"
                           title="نسخ رقم التليفون"
                         >
                           {copiedField === 'phone' ? (
@@ -1803,19 +2003,20 @@ function TaskDetailsPage({
             )}
 
             {/* Description Section */}
-            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6">
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-6">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
                   <FileText className="w-4 h-4 text-blue-400" />
-                  الوصف
+                  <span>الوصف</span>
                 </h3>
                 {!descEditing && canEdit && (
                   <button
+                    type="button"
                     onClick={() => setDescEditing(true)}
-                    className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 font-medium"
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg hover:bg-blue-500/15 text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 font-semibold"
                   >
-                    <Edit3 className="w-3 h-3" />
-                    تعديل
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>تعديل</span>
                   </button>
                 )}
               </div>
@@ -1833,24 +2034,26 @@ function TaskDetailsPage({
                     <textarea
                       value={editDesc}
                       onChange={(e) => setEditDesc(e.target.value)}
-                      rows={4}
+                      rows={5}
                       placeholder="أضف وصفاً تفصيلياً لهذه المهمة..."
                       autoFocus
-                      className="w-full p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 leading-relaxed"
+                      className="w-full p-3.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 leading-relaxed"
                     />
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={saveDesc}
-                        className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors"
+                        className="min-h-[42px] bg-blue-600 hover:bg-blue-500 text-white px-5 py-2 rounded-xl text-sm font-semibold transition-colors"
                       >
                         حفظ الوصف
                       </button>
                       <button
+                        type="button"
                         onClick={() => {
                           setEditDesc(card.description || '');
                           setDescEditing(false);
                         }}
-                        className="px-3 py-2 text-sm text-gray-400 hover:text-white transition-colors"
+                        className="min-h-[42px] px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors"
                       >
                         إلغاء
                       </button>
@@ -1866,7 +2069,7 @@ function TaskDetailsPage({
                     onClick={() => {
                       if (canEdit) setDescEditing(true);
                     }}
-                    className={`min-h-[70px] p-4 rounded-xl text-sm leading-relaxed transition-colors ${
+                    className={`min-h-[76px] p-4 rounded-xl text-sm leading-relaxed break-words transition-colors ${
                       canEdit ? 'cursor-pointer' : ''
                     } ${
                       card.description
@@ -1874,34 +2077,33 @@ function TaskDetailsPage({
                         : 'bg-[#1C1C1C]/60 text-gray-400 hover:bg-[#202020] hover:text-gray-300 border border-dashed border-[#444444]'
                     }`}
                   >
-                    {card.description || (canEdit ? 'انقر هنا لإضافة تفاصيل ووصف لهذه المهمة...' : 'لا يوجد وصف لهذه المهمة.')}
+                    {card.description ||
+                      (canEdit ? 'انقر هنا لإضافة تفاصيل ووصف لهذه المهمة...' : 'لا يوجد وصف لهذه المهمة.')}
                   </motion.div>
                 )}
               </AnimatePresence>
             </section>
 
-            {/* ======================================================== */}
             {/* SUB-CARDS SECTION (كروت داخل كروت داخل كروت) */}
-            {/* ======================================================== */}
-            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 space-y-4">
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-6 space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 bg-blue-500/20 rounded-lg text-blue-400 border border-blue-500/30">
-                    <Layers className="w-5 h-5" />
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-1.5 bg-blue-500/20 rounded-lg text-blue-400 border border-blue-500/30 shrink-0">
+                    <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
                   </div>
-                  <div>
-                    <h3 className="text-base font-bold text-white">
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-bold text-white">
                       الكروت والمهام الفرعية
                     </h3>
-                    <p className="text-xs text-gray-400">
-                      يمكنك إنشاء كروت فرعية متداخلة لأي عمق والتنقل بداخلها
+                    <p className="text-[11px] sm:text-xs text-gray-400">
+                      قسّم المهمة لكروت فرعية متداخلة وتنقّل بداخلها
                     </p>
                   </div>
                 </div>
 
                 {subStats.total > 0 && (
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/40 font-mono">
-                    {subStats.completed}/{subStats.total} مكتمل ({subStats.progress}%)
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-500/35 tabular-nums">
+                    {subStats.completed}/{subStats.total} ({subStats.progress}%)
                   </span>
                 )}
               </div>
@@ -1915,19 +2117,19 @@ function TaskDetailsPage({
                 </div>
               )}
 
-              {/* Add Sub-Card Input Form */}
+              {/* Responsive Add Sub-Card Input Form */}
               {canCreate && (
-                <form onSubmit={handleAddSubCard} className="flex gap-2">
+                <form onSubmit={handleAddSubCard} className="flex flex-col sm:flex-row gap-2">
                   <input
                     value={newSubCardTitle}
                     onChange={(e) => setNewSubCardTitle(e.target.value)}
-                    placeholder="أدخل عنوان كارت فرعي جديد ثم اضغط Enter..."
-                    className="flex-1 p-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                    placeholder="أدخل عنوان كارت فرعي جديد..."
+                    className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                   />
                   <button
                     type="submit"
                     disabled={!newSubCardTitle.trim()}
-                    className="px-4 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 flex-shrink-0"
+                    className="min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shrink-0"
                   >
                     <Plus className="w-4 h-4" />
                     <span>إضافة كارت</span>
@@ -1979,6 +2181,8 @@ function TaskDetailsPage({
                               <SortableSubCardItem
                                 key={sub.id}
                                 sub={sub}
+                                canEdit={canEdit}
+                                canDelete={canDelete}
                                 onToggleComplete={() => {
                                   const updated = subCards.map((s) =>
                                     s.id === sub.id ? { ...s, completed: !s.completed } : s
@@ -2002,20 +2206,20 @@ function TaskDetailsPage({
             </section>
 
             {/* Checklist Section */}
-            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 space-y-4">
+            <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
                   <CheckSquare className="w-4 h-4 text-purple-400" />
-                  قائمة التحقق
+                  <span>قائمة التحقق</span>
                   {checklist.length > 0 && (
-                    <span className="text-xs font-normal text-gray-400 font-mono">
+                    <span className="text-xs font-normal text-gray-400 tabular-nums">
                       ({doneCheckCount}/{checklist.length})
                     </span>
                   )}
                 </h3>
 
                 {checklist.length > 0 && (
-                  <span className="text-xs font-medium text-purple-300 font-mono">
+                  <span className="text-xs font-semibold text-purple-300 tabular-nums">
                     {checkProgress}%
                   </span>
                 )}
@@ -2047,28 +2251,34 @@ function TaskDetailsPage({
                       transition={{ duration: 0.24, ease: SMOOTH_EASE }}
                       className="overflow-hidden"
                     >
-                      <div className="group flex items-center gap-2.5 p-2 rounded-xl hover:bg-[#303030] transition-colors">
+                      <div className="group min-h-[44px] flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-[#303030] transition-colors">
                         <input
                           type="checkbox"
                           checked={item.done}
+                          disabled={!canEdit}
                           onChange={() => toggleCheckItem(item.id)}
-                          className="w-4 h-4 accent-purple-600 cursor-pointer rounded flex-shrink-0"
+                          className="w-4 h-4 accent-purple-600 cursor-pointer rounded shrink-0 disabled:opacity-50"
                         />
                         <span
-                          onClick={() => toggleCheckItem(item.id)}
-                          className={`flex-1 text-sm cursor-pointer leading-relaxed ${
-                            item.done ? 'line-through text-gray-400' : 'text-gray-200'
-                          }`}
+                          onClick={() => {
+                            if (canEdit) toggleCheckItem(item.id);
+                          }}
+                          className={`flex-1 min-w-0 text-sm leading-relaxed break-words ${
+                            canEdit ? 'cursor-pointer' : ''
+                          } ${item.done ? 'line-through text-gray-400' : 'text-gray-200'}`}
                         >
                           {item.text}
                         </span>
-                        <button
-                          onClick={() => removeCheckItem(item.id)}
-                          className="opacity-0 group-hover:opacity-100 p-1 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
-                          title="حذف"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => removeCheckItem(item.id)}
+                            className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 min-w-[34px] min-h-[34px] flex items-center justify-center hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all shrink-0"
+                            title="حذف"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </motion.div>
                   ))}
@@ -2076,34 +2286,36 @@ function TaskDetailsPage({
               </div>
 
               {/* Add checklist item */}
-              <form onSubmit={handleAddCheckItem} className="flex gap-2">
-                <input
-                  value={newCheckItem}
-                  onChange={(e) => setNewCheckItem(e.target.value)}
-                  placeholder="أضف عنصراً جديداً إلى قائمة التحقق..."
-                  className="flex-1 p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:border-purple-500"
-                />
-                <button
-                  type="submit"
-                  disabled={!newCheckItem.trim()}
-                  className="p-2.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl transition-colors disabled:opacity-40"
-                  title="إضافة"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </form>
+              {canEdit && (
+                <form onSubmit={handleAddCheckItem} className="flex gap-2">
+                  <input
+                    value={newCheckItem}
+                    onChange={(e) => setNewCheckItem(e.target.value)}
+                    placeholder="أضف عنصراً جديداً إلى قائمة التحقق..."
+                    className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newCheckItem.trim()}
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center bg-purple-600 hover:bg-purple-500 text-white rounded-xl transition-colors disabled:opacity-40 shrink-0"
+                    title="إضافة"
+                  >
+                    <Plus className="w-5 h-5" />
+                  </button>
+                </form>
+              )}
             </section>
           </div>
 
-          {/* Sidebar / Properties Panel */}
-          <aside className="space-y-5">
-            {/* Column & Status Card */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-4">
+          {/* Sidebar / Properties Panel (2-column grid on tablets, sticky right rail on desktop) */}
+          <aside className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4 sm:gap-5 lg:sticky lg:top-24 min-w-0">
+            {/* Column & Status Card (Desktop only — shown in Quick Properties Strip on mobile/tablet) */}
+            <div className="hidden lg:block bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3.5">
               <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
                 القائمة الحالية
               </h4>
               <SmoothDropdown
-                value={allColumns.find((c) => c.title === columnTitle)?.id || ''}
+                value={currentColumnId}
                 disabled={!canMove}
                 onChange={onMoveToColumn}
                 options={allColumns.map((col) => ({
@@ -2113,9 +2325,84 @@ function TaskDetailsPage({
               />
             </div>
 
+            {/* Priority Selector (Desktop only — shown in Quick Properties Strip on mobile/tablet) */}
+            <div className="hidden lg:block bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                الأولوية
+              </h4>
+              <div className="grid grid-cols-3 gap-2">
+                {(['low', 'medium', 'high'] as const).map((p) => {
+                  const active = card.priority === p;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => onUpdateCard({ priority: active ? undefined : p })}
+                      className={`flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-xl text-xs font-medium border transition-all disabled:opacity-50 ${
+                        active
+                          ? `${PRIORITY_META[p].className} ring-2 ring-current ring-offset-2 ring-offset-[#262626]`
+                          : 'bg-[#1C1C1C] text-gray-300 border-[#444444] hover:bg-[#333333] hover:text-white'
+                      }`}
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                      <span>{PRIORITY_META[p].label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Due Date (Desktop only — shown in Quick Properties Strip on mobile/tablet) */}
+            <div className="hidden lg:block bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                تاريخ الاستحقاق
+              </h4>
+              <input
+                type="date"
+                disabled={!canEdit}
+                value={card.dueDate ? card.dueDate.slice(0, 10) : ''}
+                onChange={(e) =>
+                  onUpdateCard({
+                    dueDate: e.target.value ? new Date(e.target.value).toISOString() : undefined,
+                  })
+                }
+                dir="ltr"
+                className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500 disabled:opacity-50"
+              />
+
+              {canEdit && (
+                <div className="flex gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateCard({ dueDate: new Date().toISOString() })}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#333333] hover:bg-[#3D3D3D] text-xs text-gray-200 border border-[#444444]"
+                  >
+                    اليوم
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateCard({ dueDate: new Date(Date.now() + 86400000).toISOString() })}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#333333] hover:bg-[#3D3D3D] text-xs text-gray-200 border border-[#444444]"
+                  >
+                    غداً
+                  </button>
+                  {card.dueDate && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateCard({ dueDate: undefined })}
+                      className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-xs text-rose-300 border border-rose-500/30"
+                    >
+                      إزالة
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* Admin Multi-Board Presence Sync */}
             {isAdmin && path.length === 1 && allBoards && allBoards.length > 1 && onSyncCardToBoards && (
-              <div className="bg-[#262626] border border-blue-500/30 rounded-2xl p-5 space-y-3">
+              <div className="bg-[#262626] border border-blue-500/30 rounded-2xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold text-blue-300 flex items-center gap-1.5">
                     <SyncIcon className="w-3.5 h-3.5" />
@@ -2146,7 +2433,7 @@ function TaskDetailsPage({
                               : [...prev, b.id]
                           )
                         }
-                        className={`w-full px-3 py-2 rounded-xl border text-xs flex items-center justify-between transition-colors ${
+                        className={`w-full min-h-[38px] px-3 py-2 rounded-xl border text-xs flex items-center justify-between transition-colors ${
                           checked
                             ? 'bg-blue-600/15 border-blue-500/50 text-white font-semibold'
                             : 'bg-[#1C1C1C] border-[#363636] text-gray-400 hover:text-white'
@@ -2174,7 +2461,7 @@ function TaskDetailsPage({
                       setIsSyncingBoards(false);
                     }
                   }}
-                  className="w-full py-2 px-3 rounded-xl bg-blue-600/25 hover:bg-blue-600/35 border border-blue-500/45 text-blue-200 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  className="w-full min-h-[42px] py-2 px-3 rounded-xl bg-blue-600/25 hover:bg-blue-600/35 border border-blue-500/45 text-blue-200 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   {isSyncingBoards ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <SyncIcon className="w-3.5 h-3.5" />}
                   <span>{syncSavedMsg ? 'تمت المزامنة بنجاح!' : 'تحديث الظهور في اللوحات'}</span>
@@ -2184,7 +2471,7 @@ function TaskDetailsPage({
 
             {/* Admin Card Visibility Control */}
             {isAdmin && path.length === 1 && onUpdateCardVisibility && (
-              <div className="bg-[#262626] border border-purple-500/30 rounded-2xl p-5 space-y-3">
+              <div className="bg-[#262626] border border-purple-500/30 rounded-2xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
                     <Eye className="w-3.5 h-3.5" />
@@ -2202,7 +2489,7 @@ function TaskDetailsPage({
                 <button
                   type="button"
                   onClick={() => setShowVisibilityModal(true)}
-                  className="w-full py-2 px-3 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-200 text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                  className="w-full min-h-[42px] py-2 px-3 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-200 text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
                 >
                   <Shield className="w-3.5 h-3.5" />
                   <span>تحديد من يرى / لا يرى</span>
@@ -2210,90 +2497,15 @@ function TaskDetailsPage({
               </div>
             )}
 
-            {/* Priority Selector */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                الأولوية
-              </h4>
-              <div className="grid grid-cols-3 gap-2">
-                {(['low', 'medium', 'high'] as const).map((p) => {
-                  const active = card.priority === p;
-                  return (
-                    <button
-                      key={p}
-                      onClick={() => onUpdateCard({ priority: active ? undefined : p })}
-                      className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-xs font-medium border transition-all ${
-                        active
-                          ? `${PRIORITY_META[p].className} ring-2 ring-current ring-offset-2 ring-offset-[#262626]`
-                          : 'bg-[#1C1C1C] text-gray-300 border-[#444444] hover:bg-[#333333] hover:text-white'
-                      }`}
-                    >
-                      <Flag className="w-3.5 h-3.5" />
-                      <span>{PRIORITY_META[p].label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Due Date */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-                تاريخ الاستحقاق
-              </h4>
-              <input
-                type="date"
-                value={card.dueDate ? card.dueDate.slice(0, 10) : ''}
-                onChange={(e) =>
-                  onUpdateCard({
-                    dueDate: e.target.value ? new Date(e.target.value).toISOString() : undefined,
-                  })
-                }
-                dir="ltr"
-                className="w-full p-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white focus:outline-none focus:border-blue-500"
-              />
-
-              <div className="flex gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const today = new Date().toISOString();
-                    onUpdateCard({ dueDate: today });
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-[#333333] hover:bg-[#3D3D3D] text-xs text-gray-200 border border-[#444444]"
-                >
-                  اليوم
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const tomorrow = new Date(Date.now() + 86400000).toISOString();
-                    onUpdateCard({ dueDate: tomorrow });
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-[#333333] hover:bg-[#3D3D3D] text-xs text-gray-200 border border-[#444444]"
-                >
-                  غداً
-                </button>
-                {card.dueDate && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdateCard({ dueDate: undefined })}
-                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-xs text-rose-300 border border-rose-500/30"
-                  >
-                    إزالة
-                  </button>
-                )}
-              </div>
-            </div>
-
             {/* Image / Cover Options */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-3">
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400">
                   صورة الغلاف
                 </h4>
-                {card.imageUrl && (
+                {card.imageUrl && canEdit && (
                   <button
+                    type="button"
                     onClick={() => onUpdateCard({ imageUrl: undefined })}
                     className="text-xs text-rose-400 hover:text-rose-300 transition-colors"
                   >
@@ -2311,9 +2523,10 @@ function TaskDetailsPage({
               />
 
               <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
-                className="w-full flex items-center justify-center gap-2 p-2.5 bg-[#1C1C1C] hover:bg-[#333333] border border-[#444444] rounded-xl text-sm text-white transition-colors disabled:opacity-50"
+                disabled={isUploading || !canEdit}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 p-2.5 bg-[#1C1C1C] hover:bg-[#333333] border border-[#444444] rounded-xl text-sm text-white transition-colors disabled:opacity-50"
               >
                 {isUploading ? (
                   <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
@@ -2323,95 +2536,90 @@ function TaskDetailsPage({
                 <span>رفع صورة من الجهاز</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setShowPresetCovers(!showPresetCovers)}
-                className="w-full flex items-center justify-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 py-1"
-              >
-                <Palette className="w-3.5 h-3.5" />
-                <span>{showPresetCovers ? 'إخفاء الأغلفة الجاهزة' : 'اختر من الأغلفة الجاهزة'}</span>
-              </button>
-
-              <AnimatePresence initial={false}>
-                {showPresetCovers && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.22, ease: SMOOTH_EASE }}
-                    className="overflow-hidden"
+              {canEdit && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowPresetCovers(!showPresetCovers)}
+                    className="w-full min-h-[38px] flex items-center justify-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 py-1"
                   >
-                    <div className="grid grid-cols-3 gap-2 pt-1">
-                      {PRESET_COVERS.map((preset) => (
-                        <div
-                          key={preset.name}
-                          onClick={() => {
-                            onUpdateCard({ imageUrl: preset.url });
-                            setShowPresetCovers(false);
-                          }}
-                          className="group relative rounded-lg overflow-hidden border border-[#444444] hover:border-blue-500 cursor-pointer h-14 bg-black/40 transition-all hover:scale-105"
-                          title={preset.name}
-                        >
-                          <img
-                            src={preset.url}
-                            alt={preset.name}
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>{showPresetCovers ? 'إخفاء الأغلفة الجاهزة' : 'اختر من الأغلفة الجاهزة'}</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setShowImageUrlBox(!showImageUrlBox)}
-                className="w-full flex items-center justify-center gap-1.5 text-xs text-gray-400 hover:text-white py-1"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>أو لصق رابط صورة مباشر</span>
-              </button>
-
-              <AnimatePresence initial={false}>
-                {showImageUrlBox && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.2, ease: SMOOTH_EASE }}
-                    className="overflow-hidden"
-                  >
-                    <div className="space-y-2 pt-2 border-t border-[#383838]">
-                      <input
-                        value={imageUrlInput}
-                        onChange={(e) => setImageUrlInput(e.target.value)}
-                        placeholder="https://... رابط الصورة"
-                        dir="ltr"
-                        className="w-full p-2 bg-[#1C1C1C] border border-[#444444] rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                      />
-                      <button
-                        onClick={handleSaveImageUrl}
-                        disabled={!imageUrlInput.trim()}
-                        className="w-full py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors disabled:opacity-40"
+                  <AnimatePresence initial={false}>
+                    {showPresetCovers && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+                        className="overflow-hidden"
                       >
-                        تعيين الصورة
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                        <div className="grid grid-cols-3 gap-2 pt-1">
+                          {PRESET_COVERS.map((preset) => (
+                            <div
+                              key={preset.name}
+                              onClick={() => {
+                                onUpdateCard({ imageUrl: preset.url });
+                                setShowPresetCovers(false);
+                              }}
+                              className="group relative rounded-lg overflow-hidden border border-[#444444] hover:border-blue-500 cursor-pointer h-14 bg-black/40 transition-all hover:scale-105"
+                              title={preset.name}
+                            >
+                              <img
+                                src={preset.url}
+                                alt={preset.name}
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
-              <div className="text-[11px] text-gray-400 bg-[#1C1C1C] p-2.5 rounded-xl border border-[#333333] space-y-1">
-                <div className="flex items-center gap-1.5 text-emerald-400 font-medium">
-                  <Check className="w-3 h-3" />
-                  <span>يدعم اللصق المباشر (Ctrl+V)</span>
-                </div>
-                <p className="text-gray-400">
-                  يمكنك أيضاً سحب وإفلات أي صورة في أي مكان داخل الصفحة لتعيينها مباشرة.
-                </p>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowImageUrlBox(!showImageUrlBox)}
+                    className="w-full min-h-[38px] flex items-center justify-center gap-1.5 text-xs text-gray-400 hover:text-white py-1"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>أو لصق رابط صورة مباشر</span>
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {showImageUrlBox && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2, ease: SMOOTH_EASE }}
+                        className="overflow-hidden"
+                      >
+                        <div className="space-y-2 pt-2 border-t border-[#383838]">
+                          <input
+                            value={imageUrlInput}
+                            onChange={(e) => setImageUrlInput(e.target.value)}
+                            placeholder="https://... رابط الصورة"
+                            dir="ltr"
+                            className="w-full min-h-[40px] px-3 py-2 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleSaveImageUrl}
+                            disabled={!imageUrlInput.trim()}
+                            className="w-full min-h-[38px] py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors disabled:opacity-40"
+                          >
+                            تعيين الصورة
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </>
+              )}
 
               {uploadError && (
                 <p className="text-xs text-rose-400 leading-relaxed">{uploadError}</p>
@@ -2419,10 +2627,10 @@ function TaskDetailsPage({
             </div>
 
             {/* Metadata Info */}
-            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-5 space-y-2 text-xs text-gray-400">
+            <div className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-5 space-y-2.5 text-xs text-gray-400">
               <div className="flex items-center justify-between">
                 <span>تاريخ الإنشاء</span>
-                <span className="font-mono text-gray-200">
+                <span className="tabular-nums text-gray-200">
                   {new Date(card.createdAt).toLocaleDateString('ar', {
                     day: 'numeric',
                     month: 'short',
@@ -2432,17 +2640,17 @@ function TaskDetailsPage({
               </div>
               <div className="flex items-center justify-between">
                 <span>الكروت الفرعية بالداخل</span>
-                <span className="font-mono text-blue-400 font-semibold">{subStats.total}</span>
+                <span className="tabular-nums text-blue-400 font-semibold">{subStats.total}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>حالة المهمة</span>
-                <span className={card.completed ? 'text-emerald-400 font-medium' : 'text-amber-400 font-medium'}>
+                <span className={card.completed ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
                   {card.completed ? 'مكتملة' : 'قيد العمل'}
                 </span>
               </div>
               {!canCreate && !canEdit && (
                 <div className="pt-2 border-t border-[#343434] text-[11px] text-amber-300 flex items-center gap-1.5">
-                  <Lock className="w-3 h-3" />
+                  <Lock className="w-3.5 h-3.5" />
                   <span>صلاحيتك لهذه البطاقة: عرض فقط</span>
                 </div>
               )}
@@ -4426,6 +4634,19 @@ function HomeScreen({
 
   const hasExtraBoards = boards.some((b) => !isClientsBoard(b));
 
+  if (showPurgeConfirm && onPurgeExceptClients) {
+    return (
+      <PurgeBoardsPage
+        boards={boards}
+        initialMode="exceptClients"
+        onExecute={async () => {
+          await onPurgeExceptClients();
+        }}
+        onBack={() => setShowPurgeConfirm(false)}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-transparent text-white">
       {/* Header (Desktop/Tablet only - Mobile relies on bottom navigation) */}
@@ -4470,64 +4691,6 @@ function HomeScreen({
           </div>
         </div>
       </header>
-
-      {/* Confirm Purge All Except Clients Modal */}
-      <AnimatePresence>
-        {showPurgeConfirm && onPurgeExceptClients && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => !isPurging && setShowPurgeConfirm(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              onClick={(e) => e.stopPropagation()}
-              className="bg-[#222222] border-2 border-rose-500/50 rounded-2xl w-[440px] max-w-[95vw] p-6 space-y-4 text-center"
-            >
-              <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
-                <AlertTriangle className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-white">
-                حذف كل اللوحات ما عدا لوحة العملاء
-              </h3>
-              <p className="text-xs text-gray-300 leading-relaxed bg-[#1A1A1A] p-3.5 rounded-xl border border-[#383838] text-right">
-                سيتم حذف كافة اللوحات الأخرى وكروت المهام الموجودة بها نهائياً من قاعدة البيانات، مع الإبقاء على <strong>لوحة العملاء فقط</strong> وجعلها ظاهرة للمدير وفريق المبيعات (السيلز) فقط.
-              </p>
-              <div className="flex gap-2.5 pt-1">
-                <button
-                  type="button"
-                  disabled={isPurging}
-                  onClick={async () => {
-                    setIsPurging(true);
-                    try {
-                      await onPurgeExceptClients();
-                      setShowPurgeConfirm(false);
-                    } finally {
-                      setIsPurging(false);
-                    }
-                  }}
-                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-                >
-                  {isPurging ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                  <span>تأكيد الحذف الآن</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isPurging}
-                  onClick={() => setShowPurgeConfirm(false)}
-                  className="px-5 py-2.5 rounded-xl border border-[#444444] text-xs text-gray-300 hover:bg-[#2E2E2E]"
-                >
-                  إلغاء
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 md:pl-20 py-6 sm:py-8 pb-24 md:pb-8">
@@ -4892,7 +5055,7 @@ function TaskFlowApp() {
   const [showParentCardModal, setShowParentCardModal] = useState(false);
   const [showMobileBoardsModal, setShowMobileBoardsModal] = useState(false);
   const [showGlobalPurgeConfirm, setShowGlobalPurgeConfirm] = useState(false);
-  const [isGlobalPurging, setIsGlobalPurging] = useState(false);
+  const [showNotificationsPage, setShowNotificationsPage] = useState(false);
 
   const [hasLocalBoardsToImport, setHasLocalBoardsToImport] = useState(false);
   const [isImportingLocal, setIsImportingLocal] = useState(false);
@@ -5440,6 +5603,99 @@ function TaskFlowApp() {
       );
     }
 
+    if (showGlobalPurgeConfirm && isAdmin) {
+      return (
+        <PurgeBoardsPage
+          boards={firestoreBoards}
+          initialMode="exceptClients"
+          onExecute={async (mode) => {
+            if (mode === 'all') {
+              await purgeAllWorkspaceBoards(managedUsers);
+            } else {
+              await purgeAllBoardsExceptClients(managedUsers);
+            }
+            setActiveBoardId(null);
+            setActiveCardPath([]);
+          }}
+          onBack={() => setShowGlobalPurgeConfirm(false)}
+        />
+      );
+    }
+
+    if (showFontModal) {
+      return (
+        <FontSelectorModal
+          isOpen={true}
+          onClose={() => setShowFontModal(false)}
+          currentFontId={currentFontId}
+          userUid={firebaseUser?.uid}
+          onFontChanged={(fontId) => setCurrentFontId(fontId)}
+        />
+      );
+    }
+
+    if (showParentCardModal && isAdmin && firestoreBoards.length > 0) {
+      return (
+        <ParentCardModal
+          isOpen={true}
+          onClose={() => setShowParentCardModal(false)}
+          currentBoardId={activeBoard?.id}
+          boards={firestoreBoards}
+          users={managedUsers}
+          departments={departments}
+          isClients={activeBoard ? isClientsBoard(activeBoard) : false}
+          onSubmit={handleCreateParentCardSubmit}
+        />
+      );
+    }
+
+    if (showMobileBoardsModal) {
+      return (
+        <BoardSwitcherModal
+          isOpen={true}
+          boards={boards}
+          currentBoardId={activeBoard?.id || ''}
+          onSelectBoard={(id) => {
+            setActiveBoardId(id);
+            setActiveCardPath([]);
+          }}
+          onGoHome={() => {
+            setActiveBoardId(null);
+            setActiveCardPath([]);
+          }}
+          onClose={() => setShowMobileBoardsModal(false)}
+        />
+      );
+    }
+
+    if (showNotificationsPage) {
+      return (
+        <NotificationsPage
+          notifications={notifications}
+          isAdmin={isAdmin}
+          users={managedUsers}
+          departments={departments}
+          onBack={() => setShowNotificationsPage(false)}
+        />
+      );
+    }
+
+    if (showUsersBoard && isAdmin && currentProfile) {
+      return (
+        <UsersManagementPage
+          currentAdminUid={currentProfile.uid}
+          departments={departments}
+          users={managedUsers}
+          invites={userInvites}
+          boards={firestoreBoards}
+          onSyncVisibility={async (nextUsers: ManagedUserRecord[], targetBoards?: FirestoreBoardRecord[]) => {
+            await syncWorkspaceVisibility(nextUsers, targetBoards ?? firestoreBoards);
+          }}
+          onBack={() => setShowUsersBoard(false)}
+        />
+      );
+    }
+
     const activeBoardPerm = activeBoard ? getUserBoardPermission(currentProfile, activeBoard.id) : 'none';
     const activePermissions: UserPermissions = isAdmin
       ? currentProfile.permissions
@@ -5560,7 +5816,7 @@ function TaskFlowApp() {
                 managedUsers
               );
             }}
-            onOpenFontSelector={() => setShowFontModal(true)}
+            onOpenNotifications={() => setShowNotificationsPage(true)}
             onUpdateCardVisibility={(nextVis, notify) =>
               runFirestoreOp(
                 handleUpdateCardVisibility(activeBoard.id, rootCard.id, nextVis, loc.columnId, notify)
@@ -5725,6 +5981,18 @@ function TaskFlowApp() {
     ? 'auth-pending'
     : !boardsLoaded
     ? 'loading'
+    : showGlobalPurgeConfirm
+    ? 'page-purge'
+    : showFontModal
+    ? 'page-font'
+    : showParentCardModal
+    ? 'page-parent-card'
+    : showMobileBoardsModal
+    ? 'page-board-switcher'
+    : showNotificationsPage
+    ? 'page-notifications'
+    : showUsersBoard
+    ? 'page-users'
     : activeTaskLoc
     ? `task-${activeTaskLoc.card.id}`
     : activeBoard
@@ -5767,7 +6035,14 @@ function TaskFlowApp() {
                 <div className="relative group">
                   <button
                     type="button"
-                    onClick={() => setShowUsersBoard((prev) => !prev)}
+                    onClick={() => {
+                      setShowFontModal(false);
+                      setShowParentCardModal(false);
+                      setShowMobileBoardsModal(false);
+                      setShowGlobalPurgeConfirm(false);
+                      setShowNotificationsPage(false);
+                      setShowUsersBoard((prev) => !prev);
+                    }}
                     aria-label="بورد المستخدمين والأقسام"
                     className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       showUsersBoard
@@ -5801,7 +6076,11 @@ function TaskFlowApp() {
                     type="button"
                     onClick={() => {
                       setShowUsersBoard(false);
-                      setShowParentCardModal(true);
+                      setShowFontModal(false);
+                      setShowMobileBoardsModal(false);
+                      setShowGlobalPurgeConfirm(false);
+                      setShowNotificationsPage(false);
+                      setShowParentCardModal((prev) => !prev);
                     }}
                     aria-label="إضافة كارت أب"
                     className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
@@ -5833,7 +6112,14 @@ function TaskFlowApp() {
               <div className="relative group">
                 <button
                   type="button"
-                  onClick={() => setShowFontModal(true)}
+                  onClick={() => {
+                    setShowUsersBoard(false);
+                    setShowParentCardModal(false);
+                    setShowMobileBoardsModal(false);
+                    setShowGlobalPurgeConfirm(false);
+                    setShowNotificationsPage(false);
+                    setShowFontModal((prev) => !prev);
+                  }}
                   aria-label="تغيير خط الموقع"
                   className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     showFontModal
@@ -5866,7 +6152,14 @@ function TaskFlowApp() {
                   <div className="relative group">
                     <button
                       type="button"
-                      onClick={() => setShowGlobalPurgeConfirm(true)}
+                      onClick={() => {
+                        setShowUsersBoard(false);
+                        setShowParentCardModal(false);
+                        setShowFontModal(false);
+                        setShowMobileBoardsModal(false);
+                        setShowNotificationsPage(false);
+                        setShowGlobalPurgeConfirm((prev) => !prev);
+                      }}
                       aria-label="حذف كل اللوحات ما عدا العملاء"
                       className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
                         showGlobalPurgeConfirm
@@ -5895,95 +6188,54 @@ function TaskFlowApp() {
               )}
             </aside>
 
-            {/* Global Confirm Purge All Except Clients Modal */}
-            <AnimatePresence>
-              {showGlobalPurgeConfirm && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-                  onClick={() => !isGlobalPurging && setShowGlobalPurgeConfirm(false)}
-                >
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
-                    onClick={(e) => e.stopPropagation()}
-                    className="bg-[#222222] border-2 border-rose-500/50 rounded-2xl w-[440px] max-w-[95vw] p-6 space-y-4 text-center text-white"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
-                      <AlertTriangle className="w-6 h-6" />
-                    </div>
-                    <h3 className="text-base font-bold text-white">
-                      حذف كل اللوحات ما عدا لوحة العملاء
-                    </h3>
-                    <p className="text-xs text-gray-300 leading-relaxed bg-[#1A1A1A] p-3.5 rounded-xl border border-[#383838] text-right">
-                      سيتم حذف كافة اللوحات الأخرى وكروت المهام الموجودة بها نهائياً من قاعدة البيانات، مع الإبقاء على <strong>لوحة العملاء فقط</strong> وجعلها ظاهرة للمدير وفريق المبيعات (السيلز) فقط.
-                    </p>
-                    <div className="flex gap-2.5 pt-1">
-                      <button
-                        type="button"
-                        disabled={isGlobalPurging}
-                        onClick={async () => {
-                          setIsGlobalPurging(true);
-                          try {
-                            await purgeAllBoardsExceptClients(managedUsers);
-                            setActiveBoardId(null);
-                            setActiveCardPath([]);
-                            setShowGlobalPurgeConfirm(false);
-                          } finally {
-                            setIsGlobalPurging(false);
-                          }
-                        }}
-                        className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-                      >
-                        {isGlobalPurging ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Trash2 className="w-4 h-4" />
-                        )}
-                        <span>تأكيد الحذف الآن</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isGlobalPurging}
-                        onClick={() => setShowGlobalPurgeConfirm(false)}
-                        className="px-5 py-2.5 rounded-xl border border-[#444444] text-xs text-gray-300 hover:bg-[#2E2E2E]"
-                      >
-                        إلغاء
-                      </button>
-                    </div>
-                  </motion.div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
             <MobileBottomNav
               currentView={currentNavView}
               onNavigateHome={() => {
                 setShowUsersBoard(false);
                 setShowMobileBoardsModal(false);
+                setShowFontModal(false);
+                setShowParentCardModal(false);
+                setShowGlobalPurgeConfirm(false);
+                setShowNotificationsPage(false);
                 setActiveBoardId(null);
                 setActiveCardPath([]);
               }}
               onOpenBoardsSwitcher={() => {
                 setShowUsersBoard(false);
+                setShowFontModal(false);
+                setShowParentCardModal(false);
+                setShowGlobalPurgeConfirm(false);
+                setShowNotificationsPage(false);
                 setShowMobileBoardsModal(true);
               }}
               onOpenAddParentCard={
                 isAdmin && firestoreBoards.length > 0
                   ? () => {
                       setShowUsersBoard(false);
+                      setShowFontModal(false);
+                      setShowMobileBoardsModal(false);
+                      setShowGlobalPurgeConfirm(false);
+                      setShowNotificationsPage(false);
                       setShowParentCardModal(true);
                     }
                   : undefined
               }
-              onOpenFontSelector={() => setShowFontModal(true)}
+              onOpenFontSelector={() => {
+                setShowUsersBoard(false);
+                setShowParentCardModal(false);
+                setShowMobileBoardsModal(false);
+                setShowGlobalPurgeConfirm(false);
+                setShowNotificationsPage(false);
+                setShowFontModal(true);
+              }}
               onOpenUsersBoard={
                 isAdmin
                   ? () => {
                       setShowMobileBoardsModal(false);
+                      setShowFontModal(false);
+                      setShowParentCardModal(false);
+                      setShowGlobalPurgeConfirm(false);
+                      setShowNotificationsPage(false);
                       setShowUsersBoard((prev) => !prev);
                     }
                   : undefined
@@ -5998,57 +6250,6 @@ function TaskFlowApp() {
               activeBoardTitle={activeBoard?.title}
             />
           </>
-        )}
-
-        <FontSelectorModal
-          isOpen={showFontModal}
-          onClose={() => setShowFontModal(false)}
-          currentFontId={currentFontId}
-          userUid={firebaseUser?.uid}
-          onFontChanged={(fontId) => setCurrentFontId(fontId)}
-        />
-
-        {isAdmin && firestoreBoards.length > 0 && (
-          <ParentCardModal
-            isOpen={showParentCardModal}
-            onClose={() => setShowParentCardModal(false)}
-            currentBoardId={activeBoard?.id}
-            boards={firestoreBoards}
-            users={managedUsers}
-            departments={departments}
-            isClients={activeBoard ? isClientsBoard(activeBoard) : false}
-            onSubmit={handleCreateParentCardSubmit}
-          />
-        )}
-
-        <BoardSwitcherModal
-          isOpen={showMobileBoardsModal}
-          boards={boards}
-          currentBoardId={activeBoard?.id || ''}
-          onSelectBoard={(id) => {
-            setActiveBoardId(id);
-            setActiveCardPath([]);
-          }}
-          onGoHome={() => {
-            setActiveBoardId(null);
-            setActiveCardPath([]);
-          }}
-          onClose={() => setShowMobileBoardsModal(false)}
-        />
-
-        {isAdmin && currentProfile && (
-          <UsersBoardModal
-            isOpen={showUsersBoard}
-            currentAdminUid={currentProfile.uid}
-            departments={departments}
-            users={managedUsers}
-            invites={userInvites}
-            boards={firestoreBoards}
-            onSyncVisibility={async (nextUsers, targetBoards) => {
-              await syncWorkspaceVisibility(nextUsers, targetBoards ?? firestoreBoards);
-            }}
-            onClose={() => setShowUsersBoard(false)}
-          />
         )}
       </div>
     </>

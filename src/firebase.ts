@@ -1012,6 +1012,40 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
             createdAt: new Date().toISOString(),
           };
         }
+      } else {
+        // No invite exists yet: register a pending inactive account so the admin sees this user in the accounts directory
+        const pendingPerms: UserPermissions = {
+          canCreateCards: false,
+          canEditCards: false,
+          canMoveCards: false,
+          canDeleteCards: false,
+        };
+        try {
+          await setDoc(doc(db, 'managedUsers', user.uid), {
+            uid: user.uid,
+            email,
+            displayName,
+            role: 'viewer',
+            departmentIds: [],
+            permissions: pendingPerms,
+            active: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          profile = {
+            uid: user.uid,
+            email,
+            displayName,
+            role: 'viewer',
+            departmentIds: [],
+            permissions: pendingPerms,
+            boardAccess: {},
+            active: false,
+            createdAt: new Date().toISOString(),
+          };
+        } catch {
+          // Non-fatal: user remains on pending activation screen
+        }
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'userInvites');

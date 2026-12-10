@@ -272,6 +272,23 @@ service cloud.firestore {
              data.active == true;
     }
 
+    function isSelfPendingRegistration(data, userId) {
+      return isSignedIn() &&
+             isOwner(userId) &&
+             'email' in request.auth.token &&
+             data.uid == userId &&
+             data.email.lower() == request.auth.token.email.lower() &&
+             data.role == 'viewer' &&
+             data.active == false &&
+             data.departmentIds.size() == 0 &&
+             data.permissions.canCreateCards == false &&
+             data.permissions.canEditCards == false &&
+             data.permissions.canMoveCards == false &&
+             data.permissions.canDeleteCards == false &&
+             !('boardAccess' in data) &&
+             !('inviteId' in data);
+    }
+
     // ---- Collection Rules ----
 
     // 1. Admins Registry
@@ -312,7 +329,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(departmentId);
     }
 
-    // 3. Managed Users (Admin-only management; users read their own profile)
+    // 3. Managed Users (Admin-only management; users read their own profile or create a pending inactive registration)
     match /managedUsers/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -323,7 +340,8 @@ service cloud.firestore {
                        (
                          isAdmin() ||
                          (isBootstrappedAdmin() && isOwner(userId) && incoming().role == 'admin') ||
-                         (isOwner(userId) && matchesUserInvite(incoming(), userId))
+                         (isOwner(userId) && matchesUserInvite(incoming(), userId)) ||
+                         isSelfPendingRegistration(incoming(), userId)
                        );
       allow update: if isAdmin() &&
                        isValidId(userId) &&

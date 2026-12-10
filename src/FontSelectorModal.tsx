@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Type, Check, X, Sparkles } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { Type, Check, ArrowRight, Sparkles } from 'lucide-react';
 import { AVAILABLE_FONTS, setUserFontPreference } from './fontManager';
 
 interface FontSelectorModalProps {
@@ -23,6 +22,7 @@ export function FontSelectorModal({
   useEffect(() => {
     if (isOpen) {
       setSelected(currentFontId);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [isOpen, currentFontId]);
 
@@ -34,107 +34,125 @@ export function FontSelectorModal({
     onFontChanged?.(fontId);
   };
 
+  const activeFont = AVAILABLE_FONTS.find((f) => f.id === (selected || currentFontId)) || AVAILABLE_FONTS[0];
+
   return (
-    <AnimatePresence>
-      <div
-        className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
-        onClick={onClose}
-      >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          onClick={(e) => e.stopPropagation()}
-          className="bg-[#242424] border border-[#3E3E3E] rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
-        >
-          {/* Header */}
-          <div className="p-5 border-b border-[#333333] flex items-center justify-between bg-[#202020]">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 text-blue-400 flex items-center justify-center">
-                <Type className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <span>تخصيص خط الواجهة</span>
-                  <span className="text-[10px] bg-blue-500/20 text-blue-300 border border-blue-500/40 px-2 py-0.5 rounded-full font-mono">
-                    خاص بحسابك
-                  </span>
-                </h3>
-                <p className="text-xs text-gray-400">
-                  يتغير الخط في حسابك وجهازك فقط دون التأثير على باقي المستخدمين
-                </p>
-              </div>
-            </div>
+    <div className="min-h-screen bg-[#181818] text-white flex flex-col">
+      {/* Top Page Header */}
+      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 md:pl-20 py-3.5 sm:py-4">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-xl hover:bg-[#333333] text-gray-400 hover:text-white transition-colors"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors shrink-0"
             >
-              <X className="w-5 h-5" />
+              <ArrowRight className="w-4 h-4 text-blue-400" />
+              <span>رجوع</span>
             </button>
+            <div className="h-6 w-px bg-[#383838] hidden sm:block" />
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-bold text-white truncate">
+                تخصيص خط الواجهة
+              </h1>
+              <p className="text-xs text-gray-400 truncate hidden sm:block">
+                يتغير الخط في حسابك وجهازك فقط دون التأثير على باقي المستخدمين
+              </p>
+            </div>
           </div>
 
-          {/* Font List */}
-          <div className="p-4 space-y-2.5 overflow-y-auto flex-1 scrollbar-thin">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[40px] px-4 sm:px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition-colors shrink-0"
+          >
+            حفظ والعودة
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-8 md:pl-20 py-6 sm:py-8 pb-28 md:pb-12 space-y-6">
+        {/* Live Preview Banner */}
+        <section className="bg-[#222222] border border-[#383838] rounded-2xl p-5 sm:p-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400">
+            <span className="flex items-center gap-2 text-gray-200 font-bold">
+              <Type className="w-4 h-4 text-amber-400" />
+              <span>معاينة الخط النشط حالياً</span>
+            </span>
+            <span className="text-blue-300 font-semibold">
+              {activeFont.name} · {activeFont.englishName}
+            </span>
+          </div>
+          <div
+            className="p-4 sm:p-5 rounded-xl bg-[#181818] border border-[#333333] space-y-2"
+            style={{ fontFamily: activeFont.cssFamily }}
+          >
+            <h2 className="text-lg sm:text-2xl font-bold text-white leading-snug">
+              TaskFlow · إدارة المهام والمشاريع بوضوح وسلاسة
+            </h2>
+            <p className="text-sm text-gray-300 leading-relaxed">
+              هذا نص تجريبي لمعاينة شكل القوائم والعناوين وتفاصيل المهام والأرقام (1234567890) بالخط المختار لحسابك الشخصي.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-gray-400">
+            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>يتم حفظ اختيارك وتطبيقه فورياً على جميع صفحات الموقع في حسابك فقط.</span>
+          </div>
+        </section>
+
+        {/* Font Choices Grid */}
+        <section className="space-y-3">
+          <h2 className="text-sm font-bold text-gray-200">
+            اختر الخط المناسب لك ({AVAILABLE_FONTS.length} خطوط متاحة)
+          </h2>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {AVAILABLE_FONTS.map((font) => {
               const isCurrent = (selected || currentFontId) === font.id;
               return (
-                <div
+                <button
                   key={font.id}
+                  type="button"
                   onClick={() => handleSelect(font.id)}
-                  className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  className={`w-full text-right p-4 sm:p-5 rounded-2xl border cursor-pointer transition-all flex flex-col gap-3 ${
                     isCurrent
-                      ? 'bg-blue-600/15 border-blue-500 shadow-sm'
-                      : 'bg-[#1C1C1C] hover:bg-[#282828] border-[#363636] hover:border-[#4A4A4A]'
+                      ? 'bg-blue-600/15 border-blue-500 ring-1 ring-blue-500/40'
+                      : 'bg-[#222222] hover:bg-[#282828] border-[#363636] hover:border-[#4E4E4E]'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2 w-full">
+                    <div className="flex items-baseline gap-2 min-w-0">
                       <span
-                        className="text-base font-bold text-white"
+                        className="text-base sm:text-lg font-bold text-white truncate"
                         style={{ fontFamily: font.cssFamily }}
                       >
                         {font.name}
                       </span>
-                      <span className="text-xs text-gray-400">({font.englishName})</span>
+                      <span className="text-xs text-gray-400 shrink-0">{font.englishName}</span>
                     </div>
                     {isCurrent && (
-                      <span className="flex items-center gap-1 text-xs font-bold text-blue-400 bg-blue-500/20 px-2.5 py-0.5 rounded-md border border-blue-500/30">
-                        <Check className="w-3.5 h-3.5" />
-                        الخط النشط
+                      <span className="flex items-center gap-1 text-xs font-bold text-blue-300 shrink-0">
+                        <Check className="w-4 h-4 text-blue-400" />
+                        <span>مفعّل</span>
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs text-gray-400 mb-2">{font.description}</p>
+                  <p className="text-xs text-gray-400 leading-relaxed">{font.description}</p>
 
-                  {/* Visual sample in the actual font */}
                   <div
-                    className="p-2.5 rounded-lg bg-black/40 border border-[#303030] text-sm text-gray-200 text-right leading-relaxed"
+                    className="w-full p-3 rounded-xl bg-[#181818] border border-[#323232] text-sm text-gray-200 leading-relaxed"
                     style={{ fontFamily: font.cssFamily }}
                   >
                     لوحة كانبان عربية لإدارة المهام والمشاريع · 12345
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
-
-          {/* Footer */}
-          <div className="p-4 border-t border-[#333333] bg-[#202020] flex items-center justify-between">
-            <span className="text-xs text-gray-400 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              يتم الحفظ تلقائياً في جلستك
-            </span>
-            <button
-              onClick={onClose}
-              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-colors"
-            >
-              تم
-            </button>
-          </div>
-        </motion.div>
-      </div>
-    </AnimatePresence>
+        </section>
+      </main>
+    </div>
   );
 }
