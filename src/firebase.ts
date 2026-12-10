@@ -224,6 +224,13 @@ export function handleFirestoreError(
 
 // ---- Blueprint-Synchronized Constants & Types ----
 export const FIXED_CLIENTS_BOARD_ID = 'board-clients-fixed';
+export const DELETED_BOARD_TOMBSTONE_TITLE = '__DELETED_BOARD__';
+export const LEGACY_SEEDED_BOARD_IDS = [
+  'board-starter-project',
+  'board-dept-dev',
+  'board-dept-design',
+  'board-dept-ops',
+] as const;
 
 export const BLUEPRINT_LIMITS = {
   ID_MAX: 128,
@@ -570,15 +577,61 @@ function parsePermissions(raw: unknown): UserPermissions {
   };
 }
 
-export function parseBoardAccess(raw: unknown): Record<string, BoardAccessType> {
-  if (!raw || typeof raw !== 'object') return {};
+const BOARD_ACCESS_EDIT_PREFIX = 'ba_edit_';
+const BOARD_ACCESS_VIEW_PREFIX = 'ba_view_';
+
+export function extractCleanDepartmentIds(rawDepartmentIds: unknown): string[] {
+  const all = sanitizeIdList(rawDepartmentIds, 30);
+  return all.filter(
+    (id) => !id.startsWith(BOARD_ACCESS_EDIT_PREFIX) && !id.startsWith(BOARD_ACCESS_VIEW_PREFIX)
+  );
+}
+
+export function parseBoardAccess(
+  raw: unknown,
+  rawDepartmentIds?: unknown
+): Record<string, BoardAccessType> {
   const out: Record<string, BoardAccessType> = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof k === 'string' && k.trim()) {
-      out[k.trim()] = v === 'view' ? 'view' : 'edit';
+  if (Array.isArray(rawDepartmentIds)) {
+    for (const item of rawDepartmentIds) {
+      if (typeof item === 'string') {
+        if (item.startsWith(BOARD_ACCESS_EDIT_PREFIX)) {
+          const bId = item.slice(BOARD_ACCESS_EDIT_PREFIX.length).trim();
+          if (bId) out[bId] = 'edit';
+        } else if (item.startsWith(BOARD_ACCESS_VIEW_PREFIX)) {
+          const bId = item.slice(BOARD_ACCESS_VIEW_PREFIX.length).trim();
+          if (bId) out[bId] = 'view';
+        }
+      }
+    }
+  }
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof k === 'string' && k.trim()) {
+        out[k.trim()] = v === 'view' ? 'view' : 'edit';
+      }
     }
   }
   return out;
+}
+
+export function encodeBoardAccessInDepartments(
+  departmentIds: string[],
+  boardAccess?: Record<string, BoardAccessType>
+): string[] {
+  const cleanDepts = extractCleanDepartmentIds(departmentIds);
+  const encodedAccess: string[] = [];
+  if (boardAccess && typeof boardAccess === 'object') {
+    for (const [bId, access] of Object.entries(boardAccess)) {
+      const cleanBoardId = sanitizeId(bId);
+      if (cleanBoardId) {
+        const tag =
+          (access === 'view' ? BOARD_ACCESS_VIEW_PREFIX : BOARD_ACCESS_EDIT_PREFIX) + cleanBoardId;
+        encodedAccess.push(sanitizeId(tag));
+      }
+    }
+  }
+  return sanitizeIdList([...cleanDepts, ...encodedAccess], 30);
 }
 
 // ---- Visibility Computation Helpers (System / Department / Section / User) ----
@@ -834,9 +887,9 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
         role: (['admin', 'manager', 'member', 'viewer'].includes(String(data.role))
           ? data.role
           : 'member') as UserRole,
-        departmentIds: sanitizeIdList(data.departmentIds, 30),
+        departmentIds: extractCleanDepartmentIds(data.departmentIds),
         permissions: parsePermissions(data.permissions),
-        boardAccess: parseBoardAccess(data.boardAccess),
+        boardAccess: parseBoardAccess(data.boardAccess, data.departmentIds),
         active: Boolean(data.active),
         createdAt: timestampToIso(data.createdAt),
       };
@@ -923,18 +976,18 @@ export async function resolveWorkspaceSession(user: User): Promise<WorkspaceSess
           const claimedRole = (['manager', 'member', 'viewer'].includes(String(invData.role))
             ? invData.role
             : 'member') as UserRole;
-          const claimedDepts = sanitizeIdList(invData.departmentIds, 30);
+          const rawInviteDepts = sanitizeIdList(invData.departmentIds, 30);
+          const claimedDepts = extractCleanDepartmentIds(invData.departmentIds);
           const claimedPerms = parsePermissions(invData.permissions);
-          const claimedBoardAccess = parseBoardAccess(invData.boardAccess);
+          const claimedBoardAccess = parseBoardAccess(invData.boardAccess, invData.departmentIds);
 
           await setDoc(doc(db, 'managedUsers', user.uid), {
             uid: user.uid,
             email,
             displayName: String(invData.displayName || displayName),
             role: claimedRole,
-            departmentIds: claimedDepts,
+            departmentIds: rawInviteDepts,
             permissions: claimedPerms,
-            boardAccess: claimedBoardAccess,
             active: true,
             inviteId: invDoc.id,
             createdAt: serverTimestamp(),
@@ -1024,9 +1077,9 @@ export function subscribeManagedUsers(
           role: (['admin', 'manager', 'member', 'viewer'].includes(String(data.role))
             ? data.role
             : 'member') as UserRole,
-          departmentIds: sanitizeIdList(data.departmentIds, 30),
+          departmentIds: extractCleanDepartmentIds(data.departmentIds),
           permissions: parsePermissions(data.permissions),
-          boardAccess: parseBoardAccess(data.boardAccess),
+          boardAccess: parseBoardAccess(data.boardAccess, data.departmentIds),
           active: Boolean(data.active),
           createdAt: timestampToIso(data.createdAt),
         };
@@ -1063,9 +1116,9 @@ export function subscribeUserInvites(
           role: (['admin', 'manager', 'member', 'viewer'].includes(String(data.role))
             ? data.role
             : 'member') as UserRole,
-          departmentIds: sanitizeIdList(data.departmentIds, 30),
+          departmentIds: extractCleanDepartmentIds(data.departmentIds),
           permissions: parsePermissions(data.permissions),
-          boardAccess: parseBoardAccess(data.boardAccess),
+          boardAccess: parseBoardAccess(data.boardAccess, data.departmentIds),
           active: Boolean(data.active),
           createdBy: String(data.createdBy || ''),
           createdAt: timestampToIso(data.createdAt),
@@ -1155,15 +1208,20 @@ export function subscribeBoards(
   return onSnapshot(
     q,
     (snapshot) => {
-      const boards: FirestoreBoardRecord[] = snapshot.docs.map((d) => {
+      const boards: FirestoreBoardRecord[] = [];
+      for (const d of snapshot.docs) {
         const data = d.data() as Record<string, unknown>;
+        const rawTitle = String(data.title || '').trim();
+        if (rawTitle === DELETED_BOARD_TOMBSTONE_TITLE) {
+          continue;
+        }
         const vis = parseVisibility(data);
         const boardKind: BoardKind =
           d.id === FIXED_CLIENTS_BOARD_ID || data.boardKind === 'clients' ? 'clients' : 'standard';
-        const isFixed = Boolean(data.isFixed) || d.id === FIXED_CLIENTS_BOARD_ID;
-        return {
+        const isFixed = d.id === FIXED_CLIENTS_BOARD_ID || boardKind === 'clients';
+        boards.push({
           id: d.id,
-          title: String(data.title || (boardKind === 'clients' ? 'العملاء' : 'لوحة عمل')),
+          title: rawTitle || (boardKind === 'clients' ? 'العملاء' : 'لوحة عمل'),
           boardKind,
           isFixed,
           columns: Array.isArray(data.columns)
@@ -1171,8 +1229,8 @@ export function subscribeBoards(
             : [],
           ...vis,
           createdAt: timestampToIso(data.createdAt),
-        };
-      });
+        });
+      }
       boards.sort((a, b) => {
         const aClients = isClientsBoard(a) ? 0 : 1;
         const bClients = isClientsBoard(b) ? 0 : 1;
@@ -1215,7 +1273,7 @@ export function subscribeBoardCards(
         const card: CardModel = {
           id: d.id,
           title: String(data.title || 'مهمة'),
-          syncId: typeof data.syncId === 'string' && data.syncId ? data.syncId : undefined,
+          syncId: typeof data.syncId === 'string' && data.syncId ? data.syncId : d.id,
           clientCode: typeof data.clientCode === 'string' && data.clientCode ? data.clientCode : undefined,
           clientPhone: typeof data.clientPhone === 'string' && data.clientPhone ? data.clientPhone : undefined,
           description: typeof data.description === 'string' ? data.description : undefined,
@@ -1337,9 +1395,10 @@ export async function adminCreateUserInSystem(
 ): Promise<AdminCreateUserResult> {
   const cleanEmail = input.email.trim().toLowerCase();
   const cleanName = clampString(input.displayName || cleanEmail.split('@')[0] || 'مستخدم', 120) || 'مستخدم';
-  const cleanDepts = sanitizeIdList(input.departmentIds, 30);
+  const cleanDepts = extractCleanDepartmentIds(input.departmentIds);
   const cleanPerms = parsePermissions(input.permissions);
   const cleanBoardAccess = parseBoardAccess(input.boardAccess);
+  const encodedDepts = encodeBoardAccessInDepartments(cleanDepts, cleanBoardAccess);
 
   try {
     const secondaryAuth = getSecondaryAuth();
@@ -1357,9 +1416,8 @@ export async function adminCreateUserInSystem(
       email: cleanEmail,
       displayName: cleanName,
       role: input.role,
-      departmentIds: cleanDepts,
+      departmentIds: encodedDepts,
       permissions: cleanPerms,
-      boardAccess: cleanBoardAccess,
       active: true,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1391,9 +1449,8 @@ export async function adminCreateUserInSystem(
         email: cleanEmail,
         displayName: cleanName,
         role: inviteRole,
-        departmentIds: cleanDepts,
+        departmentIds: encodedDepts,
         permissions: cleanPerms,
-        boardAccess: cleanBoardAccess,
         active: true,
         createdBy: adminUid,
         createdAt: serverTimestamp(),
@@ -1433,14 +1490,32 @@ export async function adminUpdateManagedUser(
   if (updates.role !== undefined) {
     payload.role = updates.role;
   }
-  if (updates.departmentIds !== undefined) {
-    payload.departmentIds = sanitizeIdList(updates.departmentIds, 30);
+  if (updates.departmentIds !== undefined || updates.boardAccess !== undefined) {
+    let baseDepts = updates.departmentIds;
+    let baseBoardAccess = updates.boardAccess;
+    if (baseDepts === undefined || baseBoardAccess === undefined) {
+      try {
+        const snap = await getDoc(doc(db, 'managedUsers', cleanUid));
+        if (snap.exists()) {
+          const data = snap.data();
+          if (baseDepts === undefined) {
+            baseDepts = extractCleanDepartmentIds(data.departmentIds);
+          }
+          if (baseBoardAccess === undefined) {
+            baseBoardAccess = parseBoardAccess(data.boardAccess, data.departmentIds);
+          }
+        }
+      } catch {
+        // use provided fields
+      }
+    }
+    payload.departmentIds = encodeBoardAccessInDepartments(
+      baseDepts || [],
+      parseBoardAccess(baseBoardAccess)
+    );
   }
   if (updates.permissions !== undefined) {
     payload.permissions = parsePermissions(updates.permissions);
-  }
-  if (updates.boardAccess !== undefined) {
-    payload.boardAccess = parseBoardAccess(updates.boardAccess);
   }
   if (updates.active !== undefined) {
     payload.active = Boolean(updates.active);
@@ -1708,6 +1783,70 @@ export async function ensureFixedClientsBoardInFirestore(
   }
 }
 
+async function deleteAllBoardCardsInFirestore(boardId: string): Promise<void> {
+  const cleanBoardId = sanitizeId(boardId);
+  const cardsSnap = await getDocs(
+    query(collection(db, 'boards', cleanBoardId, 'cards'), limit(200))
+  );
+  if (!cardsSnap.empty) {
+    const cardsBatch = writeBatch(db);
+    cardsSnap.docs.forEach((c) => {
+      setLocalCardCover(c.id, undefined);
+      cardsBatch.delete(c.ref);
+    });
+    await cardsBatch.commit();
+  }
+}
+
+async function tombstoneBoardDocumentInFirestore(boardId: string): Promise<void> {
+  const cleanBoardId = sanitizeId(boardId);
+  const boardRef = doc(db, 'boards', cleanBoardId);
+  const snap = await getDoc(boardRef);
+  if (snap.exists()) {
+    await updateDoc(boardRef, {
+      title: DELETED_BOARD_TOMBSTONE_TITLE,
+      columns: [],
+      visibilityMode: 'restricted',
+      allowedDepartmentIds: [],
+      deniedDepartmentIds: [],
+      allowedUserIds: [],
+      deniedUserIds: [],
+      visibleTo: [],
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await setDoc(boardRef, {
+      title: DELETED_BOARD_TOMBSTONE_TITLE,
+      columns: [],
+      visibilityMode: 'restricted',
+      allowedDepartmentIds: [],
+      deniedDepartmentIds: [],
+      allowedUserIds: [],
+      deniedUserIds: [],
+      visibleTo: [],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+}
+
+async function removeSingleBoardFromFirestore(boardId: string): Promise<void> {
+  const cleanBoardId = sanitizeId(boardId);
+  await deleteAllBoardCardsInFirestore(cleanBoardId);
+
+  const isLegacySeeded = (LEGACY_SEEDED_BOARD_IDS as readonly string[]).includes(cleanBoardId);
+  if (isLegacySeeded) {
+    await tombstoneBoardDocumentInFirestore(cleanBoardId);
+    return;
+  }
+
+  try {
+    await deleteDoc(doc(db, 'boards', cleanBoardId));
+  } catch {
+    await tombstoneBoardDocumentInFirestore(cleanBoardId);
+  }
+}
+
 /**
  * Wipes all boards from Firestore except the Clients board (and deletes their cards).
  * The Clients board remains and is restricted to Admin and Sales.
@@ -1719,23 +1858,35 @@ export async function purgeAllBoardsExceptClients(
   try {
     const boardsSnap = await getDocs(collection(db, 'boards'));
     const deletedBoardIds: string[] = [];
+    const seenLegacyIds = new Set<string>();
 
     for (const bDoc of boardsSnap.docs) {
-      if (bDoc.id !== FIXED_CLIENTS_BOARD_ID && bDoc.data()?.boardKind !== 'clients') {
-        // Delete all cards inside this board
-        const cardsSnap = await getDocs(
-          query(collection(db, 'boards', bDoc.id, 'cards'), limit(200))
-        );
-        if (!cardsSnap.empty) {
-          const cardsBatch = writeBatch(db);
-          cardsSnap.docs.forEach((c) => {
-            setLocalCardCover(c.id, undefined);
-            cardsBatch.delete(c.ref);
-          });
-          await cardsBatch.commit();
+      const data = bDoc.data();
+      if ((LEGACY_SEEDED_BOARD_IDS as readonly string[]).includes(bDoc.id)) {
+        seenLegacyIds.add(bDoc.id);
+      }
+      if (
+        bDoc.id !== FIXED_CLIENTS_BOARD_ID &&
+        data?.boardKind !== 'clients' &&
+        String(data?.title || '').trim() !== DELETED_BOARD_TOMBSTONE_TITLE
+      ) {
+        try {
+          await removeSingleBoardFromFirestore(bDoc.id);
+          deletedBoardIds.push(bDoc.id);
+        } catch (err) {
+          console.error('Failed to remove board:', bDoc.id, err);
         }
-        await deleteDoc(bDoc.ref);
-        deletedBoardIds.push(bDoc.id);
+      }
+    }
+
+    // Ensure all 4 legacy seeded board IDs exist as tombstones so background tabs never re-seed them
+    for (const legacyId of LEGACY_SEEDED_BOARD_IDS) {
+      if (!seenLegacyIds.has(legacyId)) {
+        try {
+          await tombstoneBoardDocumentInFirestore(legacyId);
+        } catch {
+          // ignore
+        }
       }
     }
 
@@ -1761,20 +1912,15 @@ export async function purgeAllWorkspaceBoards(
     const deletedBoardIds: string[] = [];
 
     for (const bDoc of boardsSnap.docs) {
-      // Delete all cards inside this board
-      const cardsSnap = await getDocs(
-        query(collection(db, 'boards', bDoc.id, 'cards'), limit(200))
-      );
-      if (!cardsSnap.empty) {
-        const cardsBatch = writeBatch(db);
-        cardsSnap.docs.forEach((c) => {
-          setLocalCardCover(c.id, undefined);
-          cardsBatch.delete(c.ref);
-        });
-        await cardsBatch.commit();
+      if (String(bDoc.data()?.title || '').trim() === DELETED_BOARD_TOMBSTONE_TITLE) {
+        continue;
       }
-      await deleteDoc(bDoc.ref);
-      deletedBoardIds.push(bDoc.id);
+      try {
+        await removeSingleBoardFromFirestore(bDoc.id);
+        deletedBoardIds.push(bDoc.id);
+      } catch (err) {
+        console.error('Failed to remove board:', bDoc.id, err);
+      }
     }
 
     try {
@@ -1805,8 +1951,6 @@ export async function createBoardInFirestore(
   try {
     await setDoc(doc(db, 'boards', cleanBoardId), {
       title: clampString(title || 'لوحة جديدة', BLUEPRINT_LIMITS.BOARD_TITLE_MAX) || 'لوحة جديدة',
-      boardKind: 'standard',
-      isFixed: false,
       columns: cleanColumns,
       visibilityMode: visibility.visibilityMode,
       allowedDepartmentIds: sanitizeIdList(visibility.allowedDepartmentIds, 30),
@@ -1874,18 +2018,18 @@ export async function deleteBoardFromFirestore(boardId: string): Promise<void> {
   const cleanBoardId = sanitizeId(boardId);
   const path = `boards/${cleanBoardId}`;
   try {
-    const cardsSnap = await getDocs(
-      query(collection(db, 'boards', cleanBoardId, 'cards'), limit(200))
-    );
-    if (!cardsSnap.empty) {
-      const cardsBatch = writeBatch(db);
-      cardsSnap.docs.forEach((d) => {
-        setLocalCardCover(d.id, undefined);
-        cardsBatch.delete(d.ref);
-      });
-      await cardsBatch.commit();
+    await removeSingleBoardFromFirestore(cleanBoardId);
+    for (const legacyId of LEGACY_SEEDED_BOARD_IDS) {
+      if (legacyId === cleanBoardId) continue;
+      try {
+        const snap = await getDoc(doc(db, 'boards', legacyId));
+        if (!snap.exists()) {
+          await tombstoneBoardDocumentInFirestore(legacyId);
+        }
+      } catch {
+        // non-critical
+      }
     }
-    await deleteDoc(doc(db, 'boards', cleanBoardId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1917,10 +2061,6 @@ function buildCardCreatePayload(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
-
-  if (card.syncId && card.syncId.trim()) {
-    payload.syncId = sanitizeId(card.syncId.trim());
-  }
 
   const cleanCode = sanitizeClientCode(card.clientCode);
   if (cleanCode) {
@@ -1970,7 +2110,8 @@ export async function createCardInFirestore(
 }
 
 /**
- * Creates a card across multiple boards (e.g. Sales, Designers) with the exact same syncId.
+ * Creates a card across multiple boards (e.g. Sales, Designers) using the exact same shared cardId
+ * so sibling cards are linked across boards without requiring extra top-level schema fields.
  */
 export async function createCardWithMultiBoardSync(
   targetBoardIds: string[],
@@ -1979,12 +2120,13 @@ export async function createCardWithMultiBoardSync(
   allUsers: ManagedUserRecord[],
   primaryColumnId?: string
 ): Promise<{ syncId: string; createdCardIds: Record<string, string> }> {
-  const syncId = initialCard.syncId || sanitizeId(`sync-${uuidv4().slice(0, 10)}`);
+  const sharedCardId = sanitizeId(initialCard.id);
+  const syncId = sharedCardId;
   const effectiveBoards = targetBoardIds.length > 0 ? targetBoardIds : [allBoards[0]?.id || FIXED_CLIENTS_BOARD_ID];
   const createdCardIds: Record<string, string> = {};
 
   for (let idx = 0; idx < effectiveBoards.length; idx++) {
-    const bId = effectiveBoards[idx];
+    const bId = sanitizeId(effectiveBoards[idx]);
     const targetBoard = allBoards.find((b) => b.id === bId);
     if (!targetBoard || targetBoard.columns.length === 0) continue;
 
@@ -1993,8 +2135,7 @@ export async function createCardWithMultiBoardSync(
       chosenCol = targetBoard.columns[0];
     }
 
-    const cardId = idx === 0 ? sanitizeId(initialCard.id) : sanitizeId(`card-${uuidv4().slice(0, 10)}`);
-    createdCardIds[bId] = cardId;
+    createdCardIds[bId] = sharedCardId;
 
     const boardVis: VisibilityConfig = {
       visibilityMode: targetBoard.visibilityMode,
@@ -2014,14 +2155,17 @@ export async function createCardWithMultiBoardSync(
 
     const cardCopy: CardModel = {
       ...initialCard,
-      id: cardId,
-      syncId,
+      id: sharedCardId,
     };
 
-    await setDoc(
-      doc(db, 'boards', bId, 'cards', cardId),
-      buildCardCreatePayload(bId, chosenCol.id, 999, cardCopy, visibleTo)
-    );
+    try {
+      await setDoc(
+        doc(db, 'boards', bId, 'cards', sharedCardId),
+        buildCardCreatePayload(bId, chosenCol.id, 999, cardCopy, visibleTo)
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `boards/${bId}/cards/${sharedCardId}`);
+    }
   }
 
   return { syncId, createdCardIds };
@@ -2041,9 +2185,6 @@ export async function updateCardInFirestore(
 
   if ('title' in updates && updates.title !== undefined) {
     payload.title = clampString(updates.title || 'مهمة', BLUEPRINT_LIMITS.CARD_TITLE_MAX) || 'مهمة';
-  }
-  if ('syncId' in updates) {
-    payload.syncId = updates.syncId && updates.syncId.trim() ? sanitizeId(updates.syncId.trim()) : deleteField();
   }
   if ('clientPhone' in updates) {
     payload.clientPhone =
@@ -2099,7 +2240,7 @@ export async function updateCardInFirestore(
 
 /**
  * Updates a card AND synchronizes its changes across all boards where sibling cards exist
- * (cards that share the same syncId OR the exact same title).
+ * (cards that share the same cardId, syncId, OR the exact same title).
  */
 export async function updateCardAndSyncSiblingsInFirestore(
   boardId: string,
@@ -2108,9 +2249,10 @@ export async function updateCardAndSyncSiblingsInFirestore(
   currentCard: CardModel,
   allBoards: FirestoreBoardRecord[]
 ): Promise<void> {
+  const cleanCardId = sanitizeId(cardId);
   const cleanCurrentTitle = (currentCard.title || '').trim().toLowerCase();
   const cleanNewTitle = updates.title !== undefined ? updates.title.trim().toLowerCase() : cleanCurrentTitle;
-  const targetSyncId = updates.syncId || currentCard.syncId;
+  const targetSyncId = updates.syncId || currentCard.syncId || cleanCardId;
 
   // 1. Update the primary card directly
   await updateCardInFirestore(boardId, cardId, updates);
@@ -2126,26 +2268,24 @@ export async function updateCardAndSyncSiblingsInFirestore(
 
       cardsSnap.docs.forEach((d) => {
         // Do not re-update the primary card in the same batch
-        if (board.id === boardId && d.id === cardId) return;
+        if (board.id === boardId && d.id === cleanCardId) return;
 
         const data = d.data();
         const cardTitle = String(data.title || '').trim().toLowerCase();
-        const cardSyncId = typeof data.syncId === 'string' ? data.syncId : undefined;
+        const cardSyncId = typeof data.syncId === 'string' ? data.syncId : d.id;
 
-        const matchesSyncId = Boolean(targetSyncId && cardSyncId && cardSyncId === targetSyncId);
+        const matchesIdOrSyncId =
+          d.id === cleanCardId || Boolean(targetSyncId && cardSyncId && cardSyncId === targetSyncId);
         const matchesTitle = Boolean(
           cleanCurrentTitle &&
           (cardTitle === cleanCurrentTitle || (cleanNewTitle && cardTitle === cleanNewTitle))
         );
 
-        if (matchesSyncId || matchesTitle) {
+        if (matchesIdOrSyncId || matchesTitle) {
           const siblingPayload: Record<string, unknown> = {
             updatedAt: serverTimestamp(),
           };
 
-          if (targetSyncId) {
-            siblingPayload.syncId = targetSyncId;
-          }
           if ('title' in updates && updates.title !== undefined) {
             siblingPayload.title = clampString(updates.title || 'مهمة', BLUEPRINT_LIMITS.CARD_TITLE_MAX) || 'مهمة';
           }
@@ -2218,12 +2358,8 @@ export async function syncCardToBoards(
   allBoards: FirestoreBoardRecord[],
   allUsers: ManagedUserRecord[]
 ): Promise<string> {
-  const syncId = currentCard.syncId || sanitizeId(`sync-${uuidv4().slice(0, 10)}`);
-
-  if (!currentCard.syncId) {
-    await updateCardInFirestore(currentBoardId, currentCard.id, { syncId });
-  }
-
+  const sharedCardId = sanitizeId(currentCard.id);
+  const syncId = currentCard.syncId || sharedCardId;
   const currentTitle = (currentCard.title || '').trim().toLowerCase();
 
   for (const board of allBoards) {
@@ -2235,15 +2371,18 @@ export async function syncCardToBoards(
       );
       const matchingDocs = cardsSnap.docs.filter((d) => {
         const data = d.data();
-        const dSync = typeof data.syncId === 'string' ? data.syncId : '';
+        const dSync = typeof data.syncId === 'string' ? data.syncId : d.id;
         const dTitle = String(data.title || '').trim().toLowerCase();
-        return (syncId && dSync === syncId) || (currentTitle && dTitle === currentTitle);
+        return (
+          d.id === sharedCardId ||
+          Boolean(syncId && dSync === syncId) ||
+          Boolean(currentTitle && dTitle === currentTitle)
+        );
       });
 
       if (shouldBeInBoard) {
         if (matchingDocs.length === 0 && board.columns.length > 0) {
           const chosenCol = board.columns[0];
-          const replicaId = sanitizeId(`card-${uuidv4().slice(0, 10)}`);
           const boardVis: VisibilityConfig = {
             visibilityMode: board.visibilityMode,
             allowedDepartmentIds: board.allowedDepartmentIds,
@@ -2261,19 +2400,12 @@ export async function syncCardToBoards(
           const visibleTo = computeCardVisibleTo(boardVis, chosenCol, cardVis, allUsers, auth.currentUser?.uid, board.id);
           const replicaCard: CardModel = {
             ...currentCard,
-            id: replicaId,
-            syncId,
+            id: sharedCardId,
           };
           await setDoc(
-            doc(db, 'boards', board.id, 'cards', replicaId),
+            doc(db, 'boards', board.id, 'cards', sharedCardId),
             buildCardCreatePayload(board.id, chosenCol.id, 999, replicaCard, visibleTo)
           );
-        } else {
-          for (const mDoc of matchingDocs) {
-            if (mDoc.data()?.syncId !== syncId) {
-              await updateDoc(mDoc.ref, { syncId, updatedAt: serverTimestamp() });
-            }
-          }
         }
       } else {
         if (board.id !== currentBoardId && matchingDocs.length > 0) {

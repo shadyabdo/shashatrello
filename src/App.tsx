@@ -1538,16 +1538,6 @@ function TaskDetailsPage({
             </button>
           )}
 
-          {onOpenFontSelector && (
-            <button
-              type="button"
-              onClick={onOpenFontSelector}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] text-gray-200 hover:text-white text-xs transition-colors"
-              title="تغيير خط الواجهة (لحسابك فقط)"
-            >
-              <Type className="w-4 h-4 text-amber-400" />
-            </button>
-          )}
           <NotificationsBell
             notifications={notifications}
             isAdmin={isAdmin}
@@ -4078,17 +4068,6 @@ function BoardView({
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
-          {isAdmin && onOpenParentCardModal && (
-            <button
-              onClick={onOpenParentCardModal}
-              className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm text-white bg-blue-600 hover:bg-blue-500 px-3 py-1.5 rounded-xl font-bold transition-colors shadow-sm"
-              title="إضافة كارت أب متقدم وتعميمه"
-            >
-              <FolderTree className="w-4 h-4" />
-              <span className="hidden md:inline">كارت أب</span>
-            </button>
-          )}
-
           {isAdmin && (
             <button
               onClick={() => setVisibilityTarget({ type: 'board' })}
@@ -4100,17 +4079,6 @@ function BoardView({
             </button>
           )}
 
-          {isAdmin && (
-            <button
-              onClick={onOpenUsersBoard}
-              className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm text-blue-200 hover:text-white bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 px-3 py-1.5 rounded-xl transition-colors"
-              title="بورد المستخدمين والأقسام"
-            >
-              <Users className="w-4 h-4 text-blue-300" />
-              <span className="hidden md:inline">بورد المستخدمين</span>
-            </button>
-          )}
-
           <button
             onClick={() => setShowBoardSwitcher(true)}
             className="hidden sm:flex items-center gap-2 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3 py-1.5 rounded-xl transition-colors"
@@ -4119,17 +4087,6 @@ function BoardView({
             <ArrowLeftRight className="w-4 h-4 text-blue-400" />
             <span className="hidden lg:inline">البوردات</span>
           </button>
-
-          {onOpenFontSelector && (
-            <button
-              type="button"
-              onClick={onOpenFontSelector}
-              className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] px-3 py-1.5 rounded-xl transition-colors"
-              title="تغيير خط الواجهة (لحسابك فقط)"
-            >
-              <Type className="w-4 h-4 text-amber-400" />
-            </button>
-          )}
 
           <button
             onClick={() => setShowImgbbSettings(true)}
@@ -4489,46 +4446,6 @@ function HomeScreen({
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button
-              type="button"
-              onClick={onOpenFontSelector}
-              className="hidden sm:flex bg-[#303030] hover:bg-[#3A3A3A] border border-[#444444] text-gray-200 px-3 py-2 rounded-xl text-xs font-medium transition-colors items-center gap-1.5"
-              title="تغيير خط الموقع لحسابك فقط"
-            >
-              <Type className="w-4 h-4 text-amber-400" />
-              <span className="hidden md:inline">الخط</span>
-            </button>
-            {isAdmin && hasExtraBoards && onPurgeExceptClients && (
-              <button
-                type="button"
-                onClick={() => setShowPurgeConfirm(true)}
-                className="bg-rose-950/50 hover:bg-rose-900/70 border border-rose-500/40 text-rose-300 px-3 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5"
-                title="حذف كل اللوحات ما عدا لوحة العملاء (للمدير والسيلز فقط)"
-              >
-                <Trash2 className="w-4 h-4 text-rose-400" />
-                <span className="hidden lg:inline">حذف كل اللوحات ما عدا العملاء</span>
-                <span className="lg:hidden">تنظيف اللوحات</span>
-              </button>
-            )}
-            {isAdmin && boards.length > 0 && onOpenParentCardModal && (
-              <button
-                type="button"
-                onClick={onOpenParentCardModal}
-                className="hidden sm:flex bg-[#303030] hover:bg-[#3A3A3A] border border-emerald-500/40 text-emerald-200 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors items-center gap-1.5"
-              >
-                <FolderTree className="w-4 h-4 text-emerald-400" />
-                <span className="hidden md:inline">كارت أب</span>
-              </button>
-            )}
-            {isAdmin && (
-              <button
-                onClick={onOpenUsersBoard}
-                className="hidden sm:flex bg-[#303030] hover:bg-[#3A3A3A] border border-blue-500/40 text-blue-200 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors items-center gap-2"
-              >
-                <Users className="w-4 h-4 text-blue-400" />
-                <span className="hidden sm:inline">بورد المستخدمين والأقسام</span>
-              </button>
-            )}
             {isAdmin && (
               <button
                 onClick={() => setIsCreating(true)}
@@ -4797,12 +4714,13 @@ function HomeScreen({
                 >
                   {isAdmin && !isFixed && (
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         onDeleteBoard(b.id);
                       }}
-                      className="absolute top-3 left-3 opacity-0 group-hover:opacity-100 p-1.5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 rounded-lg transition-all"
-                      title="حذف اللوحة"
+                      className="absolute top-3 left-3 opacity-100 sm:opacity-80 sm:group-hover:opacity-100 p-1.5 bg-[#1C1C1C]/80 hover:bg-rose-500/20 border border-[#383838] hover:border-rose-500/40 text-gray-300 hover:text-rose-400 rounded-lg transition-all"
+                      title="حذف اللوحة نهائياً"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -4973,6 +4891,8 @@ function TaskFlowApp() {
   const [showFontModal, setShowFontModal] = useState(false);
   const [showParentCardModal, setShowParentCardModal] = useState(false);
   const [showMobileBoardsModal, setShowMobileBoardsModal] = useState(false);
+  const [showGlobalPurgeConfirm, setShowGlobalPurgeConfirm] = useState(false);
+  const [isGlobalPurging, setIsGlobalPurging] = useState(false);
 
   const [hasLocalBoardsToImport, setHasLocalBoardsToImport] = useState(false);
   const [isImportingLocal, setIsImportingLocal] = useState(false);
@@ -5836,44 +5756,230 @@ function TaskFlowApp() {
         </AnimatePresence>
 
         {firebaseUser && isActiveMember && boardsLoaded && (
-          <MobileBottomNav
-            currentView={currentNavView}
-            onNavigateHome={() => {
-              setShowUsersBoard(false);
-              setShowMobileBoardsModal(false);
-              setActiveBoardId(null);
-              setActiveCardPath([]);
-            }}
-            onOpenBoardsSwitcher={() => {
-              setShowUsersBoard(false);
-              setShowMobileBoardsModal(true);
-            }}
-            onOpenAddParentCard={
-              isAdmin && firestoreBoards.length > 0
-                ? () => {
-                    setShowUsersBoard(false);
-                    setShowParentCardModal(true);
-                  }
-                : undefined
-            }
-            onOpenFontSelector={() => setShowFontModal(true)}
-            onOpenUsersBoard={
-              isAdmin
-                ? () => {
-                    setShowMobileBoardsModal(false);
-                    setShowUsersBoard((prev) => !prev);
-                  }
-                : undefined
-            }
-            onBackFromTask={
-              activeTaskLoc
-                ? () => setActiveCardPath((prev) => prev.slice(0, -1))
-                : undefined
-            }
-            onSignOut={handleSignOut}
-            isAdmin={isAdmin}
-            activeBoardTitle={activeBoard?.title}
-          />
+          <>
+            {/* Vertical Center-Left Floating Icon Dock with Hover-Only Popovers */}
+            <aside
+              aria-label="أدوات التحكم السريعة"
+              className="fixed left-3 sm:left-4 top-1/2 -translate-y-1/2 z-[65] hidden md:flex flex-col items-center gap-2.5 p-2 rounded-2xl bg-[#1E1E1E]/95 backdrop-blur-md border border-[#383838] shadow-2xl"
+            >
+              {/* 1. بورد المستخدمين والأقسام */}
+              {isAdmin && (
+                <div className="relative group">
+                  <button
+                    type="button"
+                    onClick={() => setShowUsersBoard(true)}
+                    aria-label="بورد المستخدمين والأقسام"
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border ${
+                      showUsersBoard
+                        ? 'bg-blue-600 text-white border-blue-400 shadow-lg shadow-blue-600/25'
+                        : 'bg-[#2A2A2A] hover:bg-blue-600/20 text-blue-400 hover:text-blue-300 border-[#3E3E3E] hover:border-blue-500/50'
+                    }`}
+                  >
+                    <Users className="w-5 h-5" />
+                  </button>
+                  {/* Hover-Only Popover */}
+                  <div className="pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-out absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right">
+                    <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-[#222222] border-l border-b border-[#444444]" />
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-blue-400" />
+                      <span>بورد المستخدمين والأقسام</span>
+                    </div>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      عرض المستخدمين وإدارة الصلاحيات والبوردات الخاصة بهم
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* 2. إضافة كارت أب */}
+              {isAdmin && firestoreBoards.length > 0 && (
+                <div className="relative group">
+                  <button
+                    type="button"
+                    onClick={() => setShowParentCardModal(true)}
+                    aria-label="إضافة كارت أب"
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border ${
+                      showParentCardModal
+                        ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg shadow-emerald-600/25'
+                        : 'bg-[#2A2A2A] hover:bg-emerald-600/20 text-emerald-400 hover:text-emerald-300 border-[#3E3E3E] hover:border-emerald-500/50'
+                    }`}
+                  >
+                    <FolderTree className="w-5 h-5" />
+                  </button>
+                  {/* Hover-Only Popover */}
+                  <div className="pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-out absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right">
+                    <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-[#222222] border-l border-b border-[#444444]" />
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <FolderTree className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>إضافة كارت أب</span>
+                    </div>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      إنشاء كارت رئيسي بمهام فرعية وتحديده للبوردات والمستخدمين
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. تغيير خط الموقع */}
+              <div className="relative group">
+                <button
+                  type="button"
+                  onClick={() => setShowFontModal(true)}
+                  aria-label="تغيير خط الموقع"
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border ${
+                    showFontModal
+                      ? 'bg-amber-600 text-white border-amber-400 shadow-lg shadow-amber-600/25'
+                      : 'bg-[#2A2A2A] hover:bg-amber-600/20 text-amber-400 hover:text-amber-300 border-[#3E3E3E] hover:border-amber-500/50'
+                  }`}
+                >
+                  <Type className="w-5 h-5" />
+                </button>
+                {/* Hover-Only Popover */}
+                <div className="pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-out absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right">
+                  <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-[#222222] border-l border-b border-[#444444]" />
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Type className="w-3.5 h-3.5 text-amber-400" />
+                    <span>تغيير خط الموقع</span>
+                  </div>
+                  <p className="text-[11px] text-gray-400 mt-0.5">
+                    تغيير خط الواجهة لحسابك الخاص فقط
+                  </p>
+                </div>
+              </div>
+
+              {/* 4. حذف كل اللوحات ما عدا العملاء */}
+              {isAdmin && (
+                <div className="relative group">
+                  <button
+                    type="button"
+                    onClick={() => setShowGlobalPurgeConfirm(true)}
+                    aria-label="حذف كل اللوحات ما عدا العملاء"
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-150 border ${
+                      showGlobalPurgeConfirm
+                        ? 'bg-rose-600 text-white border-rose-400 shadow-lg shadow-rose-600/25'
+                        : 'bg-[#2A2A2A] hover:bg-rose-600/20 text-rose-400 hover:text-rose-300 border-[#3E3E3E] hover:border-rose-500/50'
+                    }`}
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </button>
+                  {/* Hover-Only Popover */}
+                  <div className="pointer-events-none opacity-0 -translate-x-2 scale-95 group-hover:opacity-100 group-hover:translate-x-0 group-hover:scale-100 transition-all duration-150 ease-out absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[75] bg-[#222222] border border-[#444444] rounded-xl px-3.5 py-2.5 shadow-2xl whitespace-nowrap text-right">
+                    <span className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rotate-45 bg-[#222222] border-l border-b border-[#444444]" />
+                    <div className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
+                      <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                      <span>حذف كل اللوحات ما عدا العملاء</span>
+                    </div>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      حذف كافة اللوحات الإضافية والإبقاء على لوحة العملاء فقط
+                    </p>
+                  </div>
+                </div>
+              )}
+            </aside>
+
+            {/* Global Confirm Purge All Except Clients Modal */}
+            <AnimatePresence>
+              {showGlobalPurgeConfirm && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+                  onClick={() => !isGlobalPurging && setShowGlobalPurgeConfirm(false)}
+                >
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95 }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="bg-[#222222] border-2 border-rose-500/50 rounded-2xl w-[440px] max-w-[95vw] p-6 space-y-4 text-center text-white"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
+                      <AlertTriangle className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-base font-bold text-white">
+                      حذف كل اللوحات ما عدا لوحة العملاء
+                    </h3>
+                    <p className="text-xs text-gray-300 leading-relaxed bg-[#1A1A1A] p-3.5 rounded-xl border border-[#383838] text-right">
+                      سيتم حذف كافة اللوحات الأخرى وكروت المهام الموجودة بها نهائياً من قاعدة البيانات، مع الإبقاء على <strong>لوحة العملاء فقط</strong> وجعلها ظاهرة للمدير وفريق المبيعات (السيلز) فقط.
+                    </p>
+                    <div className="flex gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={isGlobalPurging}
+                        onClick={async () => {
+                          setIsGlobalPurging(true);
+                          try {
+                            await purgeAllBoardsExceptClients(managedUsers);
+                            setActiveBoardId(null);
+                            setActiveCardPath([]);
+                            setShowGlobalPurgeConfirm(false);
+                          } finally {
+                            setIsGlobalPurging(false);
+                          }
+                        }}
+                        className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                      >
+                        {isGlobalPurging ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-4 h-4" />
+                        )}
+                        <span>تأكيد الحذف الآن</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isGlobalPurging}
+                        onClick={() => setShowGlobalPurgeConfirm(false)}
+                        className="px-5 py-2.5 rounded-xl border border-[#444444] text-xs text-gray-300 hover:bg-[#2E2E2E]"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <MobileBottomNav
+              currentView={currentNavView}
+              onNavigateHome={() => {
+                setShowUsersBoard(false);
+                setShowMobileBoardsModal(false);
+                setActiveBoardId(null);
+                setActiveCardPath([]);
+              }}
+              onOpenBoardsSwitcher={() => {
+                setShowUsersBoard(false);
+                setShowMobileBoardsModal(true);
+              }}
+              onOpenAddParentCard={
+                isAdmin && firestoreBoards.length > 0
+                  ? () => {
+                      setShowUsersBoard(false);
+                      setShowParentCardModal(true);
+                    }
+                  : undefined
+              }
+              onOpenFontSelector={() => setShowFontModal(true)}
+              onOpenUsersBoard={
+                isAdmin
+                  ? () => {
+                      setShowMobileBoardsModal(false);
+                      setShowUsersBoard((prev) => !prev);
+                    }
+                  : undefined
+              }
+              onBackFromTask={
+                activeTaskLoc
+                  ? () => setActiveCardPath((prev) => prev.slice(0, -1))
+                  : undefined
+              }
+              onSignOut={handleSignOut}
+              isAdmin={isAdmin}
+              activeBoardTitle={activeBoard?.title}
+            />
+          </>
         )}
 
         <FontSelectorModal
