@@ -3204,7 +3204,6 @@ function SortableCard({
                   transition={{ duration: 0.22, ease: SMOOTH_EASE }}
                   className="overflow-hidden"
                   onClick={(e) => e.stopPropagation()}
-                  onPointerDown={(e) => e.stopPropagation()}
                 >
                   <div className="mt-2.5 pt-2 border-t border-[#444444] space-y-1.5 pr-2 border-r-2 border-blue-500/40">
                     <AnimatePresence initial={false}>
@@ -3217,12 +3216,22 @@ function SortableCard({
                             animate={{ opacity: 1, x: 0 }}
                             exit={{ opacity: 0, x: -8, height: 0 }}
                             transition={{ duration: 0.18, ease: SMOOTH_EASE }}
-                            onClick={() => onOpenDetails(sub.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const start = pointerDownPos.current;
+                              if (start) {
+                                const dx = Math.abs(e.clientX - start.x);
+                                const dy = Math.abs(e.clientY - start.y);
+                                if (dx > 6 || dy > 6) return;
+                              }
+                              onOpenDetails(sub.id);
+                            }}
                             className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-[#3D3D3D] cursor-pointer text-xs group/nested"
                           >
                             <input
                               type="checkbox"
                               checked={!!sub.completed}
+                              onPointerDown={(e) => e.stopPropagation()}
                               onChange={(e) => {
                                 e.stopPropagation();
                                 const updated = subCards.map((s) =>
@@ -3397,6 +3406,7 @@ function DroppableColumn({
   const columnTitleInputRef = useRef<HTMLInputElement>(null);
 
   const canCreate = isAdmin || permissions.canCreateCards;
+  const canMoveColumn = isAdmin || permissions.canMoveCards;
   const linkedDept = column.departmentId
     ? departments.find((d) => d.id === column.departmentId)
     : undefined;
@@ -3429,7 +3439,7 @@ function DroppableColumn({
     isDragging: isColumnDragging,
   } = useSortable({
     id: column.id,
-    disabled: !isAdmin,
+    disabled: !canMoveColumn,
     data: { type: 'column', column },
   });
 
@@ -3481,16 +3491,16 @@ function DroppableColumn({
         transition={{ duration: 0.26, ease: SMOOTH_EASE }}
         className="column-container group/col"
       >
-        {/* Column Header (Drag Handle for Admin) */}
+        {/* Column Header (Drag Handle) */}
         <div
-          {...(isAdmin ? colAttributes : {})}
-          {...(isAdmin ? colListeners : {})}
+          {...(canMoveColumn ? colAttributes : {})}
+          {...(canMoveColumn ? colListeners : {})}
           className={`p-3.5 pb-2.5 flex items-center justify-between gap-2 border-b border-[#363636] select-none ${
-            isAdmin ? 'cursor-grab active:cursor-grabbing' : ''
+            canMoveColumn ? 'cursor-grab active:cursor-grabbing' : ''
           }`}
         >
           <div className="flex items-center gap-1.5 flex-1 min-w-0">
-            {isAdmin && (
+            {canMoveColumn && (
               <GripVertical className="w-4 h-4 text-gray-500 group-hover/col:text-gray-300 transition-colors flex-shrink-0" />
             )}
             {isEditingTitle && isAdmin ? (
@@ -3817,6 +3827,13 @@ function BoardView({
     | null
   >(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const boardScrollRef = useRef<HTMLDivElement>(null);
+  const dragPointerRef = useRef<{
+    x: number;
+    y: number;
+    lastOppositeRightMoveAt: number;
+    lastOppositeLeftMoveAt: number;
+  } | null>(null);
 
   const isClients = isClientsBoard(board);
   const isFixed = Boolean(board.isFixed || isClients);
@@ -3835,6 +3852,91 @@ function BoardView({
       ),
     }));
   }, [baseColumns, clientSearch]);
+
+  const isAnyDragActive = Boolean(activeCard || activeColumn);
+  const hasMultipleParentItems = useMemo(() => {
+    if (visibleColumns.length > 1) return true;
+    const totalRootCards = visibleColumns.reduce((sum, col) => sum + col.cards.length, 0);
+    return totalRootCards > 1 && visibleColumns.length > 1;
+  }, [visibleColumns]);
+
+  // Horizontal edge auto-scroll in the right third or left third of the screen while dragging
+  useEffect(() => {
+    if (!isAnyDragActive || !hasMultipleParentItems) {
+      dragPointerRef.current = null;
+      return;
+    }
+
+    const updatePointerPosition = (clientX: number, clientY: number) => {
+      const prev = dragPointerRef.current;
+      const now = performance.now();
+      const dx = prev ? clientX - prev.x : 0;
+      dragPointerRef.current = {
+        x: clientX,
+        y: clientY,
+        lastOppositeRightMoveAt: dx < -2.5 ? now : prev?.lastOppositeRightMoveAt ?? 0,
+        lastOppositeLeftMoveAt: dx > 2.5 ? now : prev?.lastOppositeLeftMoveAt ?? 0,
+      };
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      updatePointerPosition(e.clientX, e.clientY);
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      updatePointerPosition(e.clientX, e.clientY);
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches && e.touches.length > 0) {
+        updatePointerPosition(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: true });
+
+    let rafId = 0;
+    const tick = () => {
+      const container = boardScrollRef.current;
+      const ptr = dragPointerRef.current;
+      if (container && ptr && visibleColumns.length > 1) {
+        const viewportW = window.innerWidth || container.clientWidth;
+        const leftThirdBoundary = viewportW / 3;
+        const rightThirdBoundary = (viewportW * 2) / 3;
+        const now = performance.now();
+
+        if (ptr.x >= rightThirdBoundary && now - ptr.lastOppositeRightMoveAt > 90) {
+          // Pointer is in the right third of the screen (right half) -> scroll right
+          const ratio = Math.min(
+            1,
+            Math.max(0, (ptr.x - rightThirdBoundary) / Math.max(1, viewportW - rightThirdBoundary))
+          );
+          const speed = 7 + ratio * 18;
+          container.scrollLeft += speed;
+        } else if (ptr.x <= leftThirdBoundary && now - ptr.lastOppositeLeftMoveAt > 90) {
+          // Pointer is in the left third of the screen -> scroll left
+          const ratio = Math.min(
+            1,
+            Math.max(0, (leftThirdBoundary - ptr.x) / Math.max(1, leftThirdBoundary))
+          );
+          const speed = 7 + ratio * 18;
+          container.scrollLeft -= speed;
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [isAnyDragActive, hasMultipleParentItems, visibleColumns.length]);
 
   useEffect(() => {
     setEditTitle(board.title);
@@ -3889,7 +3991,26 @@ function BoardView({
   };
 
   const handleDragStart = (event: DragStartEvent) => {
-    const { active } = event;
+    const { active, activatorEvent } = event;
+    if (activatorEvent) {
+      if ('clientX' in activatorEvent && typeof (activatorEvent as MouseEvent).clientX === 'number') {
+        const me = activatorEvent as MouseEvent;
+        dragPointerRef.current = {
+          x: me.clientX,
+          y: me.clientY,
+          lastOppositeRightMoveAt: 0,
+          lastOppositeLeftMoveAt: 0,
+        };
+      } else if ('touches' in activatorEvent && (activatorEvent as TouchEvent).touches?.length > 0) {
+        const te = activatorEvent as TouchEvent;
+        dragPointerRef.current = {
+          x: te.touches[0].clientX,
+          y: te.touches[0].clientY,
+          lastOppositeRightMoveAt: 0,
+          lastOppositeLeftMoveAt: 0,
+        };
+      }
+    }
     const type = active.data.current?.type;
     setDragColumns(board.columns);
     if (type === 'column') {
@@ -4320,7 +4441,10 @@ function BoardView({
       </header>
 
       {/* Board Columns Area */}
-      <div className="flex-1 overflow-x-auto p-4 sm:p-6 md:pl-20 pb-24 md:pb-6">
+      <div
+        ref={boardScrollRef}
+        className="flex-1 overflow-x-auto p-4 sm:p-6 md:pl-20 pb-24 md:pb-6"
+      >
         {(isClients || isAdmin) && (
           <div className="md:hidden mb-3 flex items-center gap-2">
             {isClients && (
@@ -4358,6 +4482,7 @@ function BoardView({
         )}
         <DndContext
           sensors={sensors}
+          autoScroll={{ threshold: { x: 0, y: 0.2 } }}
           collisionDetection={collisionDetectionStrategy}
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
@@ -4366,9 +4491,10 @@ function BoardView({
             setDragColumns(null);
             setActiveCard(null);
             setActiveColumn(null);
+            dragPointerRef.current = null;
           }}
         >
-          <div className="flex gap-4 h-full items-start">
+          <div className="flex gap-4 h-full items-start min-w-max">
             <SortableContext
               items={visibleColumns.map((c) => c.id)}
               strategy={horizontalListSortingStrategy}
@@ -4464,6 +4590,10 @@ function BoardView({
                   )}
                 </AnimatePresence>
               </div>
+            )}
+
+            {visibleColumns.length > 1 && (
+              <div className="shrink-0 w-[18vw] pointer-events-none" aria-hidden="true" />
             )}
           </div>
 

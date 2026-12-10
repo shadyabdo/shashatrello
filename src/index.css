@@ -76,21 +76,41 @@
     background-color: #3A3A3A;
   }
 
+  /* تصميم موحد وأنيق للسكرول بار في كامل الموقع مع بوردر راديوس 5px */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #4b5563 #1e1e1e;
+  }
+
+  *::-webkit-scrollbar,
   .scrollbar-thin::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 10px;
+    height: 10px;
   }
 
+  *::-webkit-scrollbar-track,
   .scrollbar-thin::-webkit-scrollbar-track {
-    background: transparent;
+    background: #1e1e1e;
+    border-radius: 5px;
+    border: 1px solid #2e2e2e;
   }
 
+  *::-webkit-scrollbar-thumb,
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    background: #484848;
-    border-radius: 3px;
+    background: linear-gradient(180deg, #4b5563 0%, #374151 100%);
+    border-radius: 5px;
+    border: 2px solid #1e1e1e;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
   }
 
+  *::-webkit-scrollbar-thumb:hover,
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background: #5A5A5A;
+    background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+    border-color: #1e1e1e;
+  }
+
+  *::-webkit-scrollbar-corner,
+  .scrollbar-thin::-webkit-scrollbar-corner {
+    background: #1e1e1e;
   }
 }
