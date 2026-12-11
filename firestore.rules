@@ -197,6 +197,17 @@ service cloud.firestore {
              data.updatedAt is timestamp;
     }
 
+    function isValidFinishingCategory(data) {
+      return data.keys().hasAll(['title', 'order', 'options', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['title', 'order', 'options', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.order is number && data.order >= 0 && data.order <= 100000 &&
+             data.options is list && data.options.size() <= 100 &&
+             (data.options.size() == 0 || data.options[0] is string) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
     function isValidCard(data, boardId) {
       return data.keys().hasAll(['boardId', 'columnId', 'order', 'title', 'checklist', 'subCards', 'completed', 'createdAt', 'updatedAt']) &&
              data.keys().hasOnly([
@@ -205,6 +216,9 @@ service cloud.firestore {
                'clientCode', 'clientPhone',
                'description', 'imageUrl', 'dueDate', 'priority',
                'checklist', 'subCards', 'completed',
+               'orderSpecs', 'referenceFiles', 'voiceNoteUrl', 'voiceNoteGofileUrl',
+               'taskStatus', 'assignedDesignerId', 'assignedDesignerName',
+               'createdByUid', 'createdByName', 'designSubmission',
                'visibilityMode', 'allowedDepartmentIds', 'deniedDepartmentIds',
                'allowedUserIds', 'deniedUserIds', 'visibleTo',
                'createdAt', 'updatedAt'
@@ -215,12 +229,22 @@ service cloud.firestore {
              data.order is number && data.order >= 0 && data.order <= 1000000 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
              (!('syncId' in data) || (data.syncId is string && data.syncId.size() >= 1 && data.syncId.size() <= 128 && data.syncId.matches('^[a-zA-Z0-9_\\-]+$'))) &&
-             (!('clientCode' in data) || (data.clientCode is string && data.clientCode.size() >= 1 && data.clientCode.size() <= 32 && data.clientCode.matches('^[A-Z0-9\\-]+$'))) &&
+             (!('clientCode' in data) || (data.clientCode is string && data.clientCode.size() >= 1 && data.clientCode.size() <= 32)) &&
              (!('clientPhone' in data) || (data.clientPhone is string && data.clientPhone.size() <= 32)) &&
              (!('description' in data) || (data.description is string && data.description.size() <= 10000)) &&
-             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 2048 && data.imageUrl.matches('^https?://.*'))) &&
+             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 350000 && data.imageUrl.matches('^(https?://|data:image/).*'))) &&
              (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 64)) &&
              (!('priority' in data) || (data.priority in ['low', 'medium', 'high'])) &&
+             (!('orderSpecs' in data) || data.orderSpecs is map) &&
+             (!('referenceFiles' in data) || (data.referenceFiles is list && data.referenceFiles.size() <= 30)) &&
+             (!('voiceNoteUrl' in data) || (data.voiceNoteUrl is string && data.voiceNoteUrl.size() <= 500000)) &&
+             (!('voiceNoteGofileUrl' in data) || (data.voiceNoteGofileUrl is string && data.voiceNoteGofileUrl.size() <= 2048)) &&
+             (!('taskStatus' in data) || (data.taskStatus in ['draft', 'sent_to_designer', 'design_submitted', 'completed'])) &&
+             (!('assignedDesignerId' in data) || isValidId(data.assignedDesignerId)) &&
+             (!('assignedDesignerName' in data) || (data.assignedDesignerName is string && data.assignedDesignerName.size() <= 160)) &&
+             (!('createdByUid' in data) || isValidId(data.createdByUid)) &&
+             (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 160)) &&
+             (!('designSubmission' in data) || data.designSubmission is map) &&
              data.checklist is list && data.checklist.size() <= 100 &&
              (data.checklist.size() == 0 || data.checklist[0] is map) &&
              data.subCards is list && data.subCards.size() <= 50 &&
@@ -246,7 +270,20 @@ service cloud.firestore {
 
     function isCardContentUpdateAction() {
       return incoming().diff(existing()).affectedKeys().hasOnly([
-        'title', 'syncId', 'clientPhone', 'description', 'imageUrl', 'dueDate', 'priority', 'checklist', 'subCards', 'completed', 'updatedAt'
+        'title', 'syncId', 'clientCode', 'clientPhone', 'description', 'imageUrl', 'dueDate', 'priority',
+        'checklist', 'subCards', 'completed',
+        'orderSpecs', 'referenceFiles', 'voiceNoteUrl', 'voiceNoteGofileUrl',
+        'taskStatus', 'assignedDesignerId', 'assignedDesignerName',
+        'createdByUid', 'createdByName', 'designSubmission',
+        'visibilityMode', 'allowedDepartmentIds', 'deniedDepartmentIds',
+        'allowedUserIds', 'deniedUserIds', 'visibleTo',
+        'updatedAt'
+      ]);
+    }
+
+    function isDesignerSubmissionAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'designSubmission', 'imageUrl', 'taskStatus', 'updatedAt'
       ]);
     }
 
@@ -329,10 +366,27 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(departmentId);
     }
 
-    // 3. Managed Users (Admin-only management; users read their own profile or create a pending inactive registration)
+    // 2b. Finishing Categories (Admin-only management, readable by active users)
+    match /finishingCategories/{categoryId} {
+      allow get: if isValidId(categoryId) && isActiveWorkspaceUser();
+      allow list: if isActiveWorkspaceUser();
+      allow create: if isAdmin() &&
+                       isValidId(categoryId) &&
+                       isValidFinishingCategory(incoming()) &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+                       isValidId(categoryId) &&
+                       isValidFinishingCategory(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // 3. Managed Users (Admin-only management; active workspace users can read profiles to assign tasks to designers)
     match /managedUsers/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isActiveWorkspaceUser());
+      allow list: if isActiveWorkspaceUser();
       allow create: if isValidId(userId) &&
                        isValidManagedUser(incoming(), userId) &&
                        incoming().createdAt == request.time &&
@@ -377,7 +431,7 @@ service cloud.firestore {
       allow delete: if isValidId(inviteId) && (isAdmin() || (isSignedIn() && existing().email == request.auth.token.email));
     }
 
-    // 5. Notifications (Recipient-scoped reads & mark-read; Admin sends)
+    // 5. Notifications (Recipient-scoped reads & mark-read; Admin or active workspace users can send task notifications)
     match /notifications/{notificationId} {
       allow get: if isSignedIn() && isValidId(notificationId) && (existing().recipientId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().recipientId == request.auth.uid || isAdmin());
@@ -385,7 +439,7 @@ service cloud.firestore {
                        isValidNotification(incoming()) &&
                        incoming().createdAt == request.time &&
                        incoming().updatedAt == request.time &&
-                       (isAdmin() || (isActiveWorkspaceUser() && incoming().recipientId == request.auth.uid));
+                       (isAdmin() || isActiveWorkspaceUser());
       allow update: if isSignedIn() &&
                        isValidId(notificationId) &&
                        (existing().recipientId == request.auth.uid || isAdmin()) &&
@@ -440,6 +494,11 @@ service cloud.firestore {
                          isBoardExists(boardId) &&
                          (
                            (isAdmin() && (isCardMoveOrReorderAction() || isCardContentUpdateAction() || isCardVisibilityUpdateAction())) ||
+                           (
+                             isActiveWorkspaceUser() &&
+                             isDesignerSubmissionAction() &&
+                             (canSeeResource(existing()) || ('syncId' in existing() && existing().syncId is string))
+                           ) ||
                            (
                              canSeeResource(existing()) &&
                              (

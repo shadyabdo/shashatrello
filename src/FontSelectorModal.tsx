@@ -37,15 +37,15 @@ export function FontSelectorModal({
   const activeFont = AVAILABLE_FONTS.find((f) => f.id === (selected || currentFontId)) || AVAILABLE_FONTS[0];
 
   return (
-    <div className="min-h-screen bg-[#181818] text-white flex flex-col">
+    <div className="min-h-screen bg-transparent text-white flex flex-col">
       {/* Top Page Header */}
-      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 md:pl-20 py-3.5 sm:py-4">
+      <header className="sticky top-0 z-30 bg-[#242424]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 md:pl-20 py-3.5 sm:py-4">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors shrink-0"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2F2F2F] hover:bg-[#383838] border border-[#444444] text-gray-200 hover:text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors shrink-0"
             >
               <ArrowRight className="w-4 h-4 text-blue-400" />
               <span>رجوع</span>
@@ -74,7 +74,7 @@ export function FontSelectorModal({
       {/* Main Content */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-8 md:pl-20 py-6 sm:py-8 pb-28 md:pb-12 space-y-6">
         {/* Live Preview Banner */}
-        <section className="bg-[#222222] border border-[#383838] rounded-2xl p-5 sm:p-6 space-y-3">
+        <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400">
             <span className="flex items-center gap-2 text-gray-200 font-bold">
               <Type className="w-4 h-4 text-amber-400" />
@@ -85,7 +85,7 @@ export function FontSelectorModal({
             </span>
           </div>
           <div
-            className="p-4 sm:p-5 rounded-xl bg-[#181818] border border-[#333333] space-y-2"
+            className="p-4 sm:p-5 rounded-xl bg-[#1C1C1C] border border-[#3E3E3E] space-y-2"
             style={{ fontFamily: activeFont.cssFamily }}
           >
             <h2 className="text-lg sm:text-2xl font-bold text-white leading-snug">
@@ -118,7 +118,7 @@ export function FontSelectorModal({
                   className={`w-full text-right p-4 sm:p-5 rounded-2xl border cursor-pointer transition-all flex flex-col gap-3 ${
                     isCurrent
                       ? 'bg-blue-600/15 border-blue-500 ring-1 ring-blue-500/40'
-                      : 'bg-[#222222] hover:bg-[#282828] border-[#363636] hover:border-[#4E4E4E]'
+                      : 'bg-[#262626] hover:bg-[#2C2C2C] border-[#383838] hover:border-blue-500/50'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 w-full">
@@ -142,7 +142,7 @@ export function FontSelectorModal({
                   <p className="text-xs text-gray-400 leading-relaxed">{font.description}</p>
 
                   <div
-                    className="w-full p-3 rounded-xl bg-[#181818] border border-[#323232] text-sm text-gray-200 leading-relaxed"
+                    className="w-full p-3 rounded-xl bg-[#1C1C1C] border border-[#3E3E3E] text-sm text-gray-200 leading-relaxed"
                     style={{ fontFamily: font.cssFamily }}
                   >
                     لوحة كانبان عربية لإدارة المهام والمشاريع · 12345

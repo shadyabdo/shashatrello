@@ -180,16 +180,16 @@ export function ParentCardModal({
   };
 
   return (
-    <div className="min-h-screen bg-[#181818] text-white flex flex-col">
+    <div className="min-h-screen bg-transparent text-white flex flex-col">
       {/* Sticky Top Page Header */}
-      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 md:pl-20 py-3.5 sm:py-4">
+      <header className="sticky top-0 z-30 bg-[#242424]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 md:pl-20 py-3.5 sm:py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               disabled={submitting}
               onClick={onClose}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors shrink-0"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2F2F2F] hover:bg-[#383838] border border-[#444444] text-gray-200 hover:text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors shrink-0"
             >
               <ArrowRight className="w-4 h-4 text-blue-400" />
               <span>رجوع</span>
@@ -232,8 +232,8 @@ export function ParentCardModal({
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
             {/* Primary Column: Basic Info & Subtasks */}
             <div className="space-y-6 min-w-0">
-              <section className="bg-[#222222] border border-[#363636] rounded-2xl p-4 sm:p-6 space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-white border-b border-[#323232] pb-3">
+              <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-6 space-y-4">
+                <div className="flex items-center gap-2 text-sm font-bold text-white border-b border-[#333333] pb-3">
                   <FolderTree className="w-4 h-4 text-blue-400" />
                   <span>بيانات الكارت الأب الأساسية</span>
                 </div>
@@ -248,7 +248,7 @@ export function ParentCardModal({
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="مثال: إطلاق النسخة التجريبية للمشروع الجديد..."
-                    className="w-full px-3.5 py-3 bg-[#181818] border border-[#3E3E3E] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 font-medium"
+                    className="w-full px-3.5 py-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 font-medium"
                   />
                 </div>
 
@@ -265,7 +265,7 @@ export function ParentCardModal({
                         onChange={(e) => setClientPhone(e.target.value)}
                         placeholder="01012345678"
                         dir="ltr"
-                        className="w-full pr-10 pl-3 py-2.5 bg-[#181818] border border-[#3E3E3E] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-amber-500 font-mono"
+                        className="w-full pr-10 pl-3 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-amber-500 font-mono"
                       />
                     </div>
                   </div>
@@ -280,7 +280,7 @@ export function ParentCardModal({
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="أدخل ملاحظات، تعليمات، أو تفاصيل المهمة الكبرى..."
-                    className="w-full px-3.5 py-3 bg-[#181818] border border-[#3E3E3E] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-y leading-relaxed"
+                    className="w-full px-3.5 py-3 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-y leading-relaxed"
                   />
                 </div>
 
@@ -293,7 +293,7 @@ export function ParentCardModal({
                       className={`min-h-[42px] py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${
                         priority === 'low'
                           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
-                          : 'bg-[#181818] text-gray-400 border-[#383838] hover:text-white'
+                          : 'bg-[#1C1C1C] text-gray-400 border-[#404040] hover:text-white'
                       }`}
                     >
                       منخفضة
@@ -304,7 +304,7 @@ export function ParentCardModal({
                       className={`min-h-[42px] py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${
                         priority === 'medium'
                           ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                          : 'bg-[#181818] text-gray-400 border-[#383838] hover:text-white'
+                          : 'bg-[#1C1C1C] text-gray-400 border-[#404040] hover:text-white'
                       }`}
                     >
                       متوسطة
@@ -315,7 +315,7 @@ export function ParentCardModal({
                       className={`min-h-[42px] py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${
                         priority === 'high'
                           ? 'bg-rose-500/20 text-rose-300 border-rose-500/50'
-                          : 'bg-[#181818] text-gray-400 border-[#383838] hover:text-white'
+                          : 'bg-[#1C1C1C] text-gray-400 border-[#404040] hover:text-white'
                       }`}
                     >
                       عاجلة / قصوى
@@ -325,8 +325,8 @@ export function ParentCardModal({
               </section>
 
               {/* Sub-Tasks Section */}
-              <section className="bg-[#222222] border border-[#363636] rounded-2xl p-4 sm:p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#323232] pb-3">
+              <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#333333] pb-3">
                   <label className="text-sm font-bold text-white flex items-center gap-2">
                     <FolderTree className="w-4 h-4 text-amber-400" />
                     <span>المهام الفرعية داخل الكارت الأب (اختياري)</span>
@@ -344,7 +344,7 @@ export function ParentCardModal({
                 <div className="space-y-2.5">
                   {subTasks.map((task, idx) => (
                     <div key={idx} className="flex items-center gap-2">
-                      <span className="text-xs text-gray-500 font-mono tabular-nums w-6 text-center shrink-0">
+                      <span className="text-xs text-gray-400 font-mono tabular-nums w-6 text-center shrink-0">
                         {idx + 1}.
                       </span>
                       <input
@@ -352,7 +352,7 @@ export function ParentCardModal({
                         value={task}
                         onChange={(e) => handleSubTaskChange(idx, e.target.value)}
                         placeholder={`مهمة فرعية ${idx + 1}...`}
-                        className="flex-1 min-w-0 px-3.5 py-2.5 bg-[#181818] border border-[#383838] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                        className="flex-1 min-w-0 px-3.5 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                       />
                       {subTasks.length > 1 && (
                         <button
@@ -373,7 +373,7 @@ export function ParentCardModal({
             {/* Secondary Column: Multi-Board & User Visibility */}
             <div className="space-y-6 min-w-0">
               {/* 1. Multi-Board Selection */}
-              <section className="bg-[#222222] border border-[#363636] rounded-2xl p-4 sm:p-5 space-y-3">
+              <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Layers className="w-4 h-4 text-blue-400 shrink-0" />
@@ -398,7 +398,7 @@ export function ParentCardModal({
                         className={`w-full min-h-[44px] p-3 rounded-xl border cursor-pointer flex items-center justify-between gap-2 transition-all text-right ${
                           isChecked
                             ? 'bg-blue-600/15 border-blue-500 text-white'
-                            : 'bg-[#181818] border-[#333333] text-gray-300 hover:border-[#4E4E4E]'
+                            : 'bg-[#1C1C1C] border-[#3E3E3E] text-gray-300 hover:border-[#555555]'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -421,13 +421,13 @@ export function ParentCardModal({
               </section>
 
               {/* 2. User Visibility Selection */}
-              <section className="bg-[#222222] border border-[#363636] rounded-2xl p-4 sm:p-5 space-y-3">
+              <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
                     <Users className="w-4 h-4 text-purple-400 shrink-0" />
                     <span className="text-sm font-bold text-white">صلاحية الرؤية للمستخدمين</span>
                   </div>
-                  <div className="flex gap-1 bg-[#161616] p-1 rounded-xl border border-[#333333]">
+                  <div className="flex gap-1 bg-[#1C1C1C] p-1 rounded-xl border border-[#3E3E3E]">
                     <button
                       type="button"
                       onClick={() => {
@@ -458,7 +458,7 @@ export function ParentCardModal({
                 </div>
 
                 {visibilityMode === 'system' && (
-                  <div className="p-3 rounded-xl bg-[#181818] border border-[#303030] text-xs text-gray-300 flex items-start gap-2 leading-relaxed">
+                  <div className="p-3 rounded-xl bg-[#1C1C1C] border border-[#3E3E3E] text-xs text-gray-300 flex items-start gap-2 leading-relaxed">
                     <Eye className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                     <span>
                       ظاهر لجميع المصرح لهم في اللوحات المختارة، ويمكنك إخفاؤه عن مستخدمين محددين بالأسفل.
@@ -473,7 +473,7 @@ export function ParentCardModal({
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
                     placeholder="بحث عن مستخدم بالاسم أو الإيميل..."
-                    className="w-full pr-9 pl-3 py-2.5 bg-[#181818] border border-[#363636] rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                    className="w-full pr-9 pl-3 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
                   />
                 </div>
 
@@ -491,7 +491,7 @@ export function ParentCardModal({
                         return (
                           <div
                             key={u.uid}
-                            className="p-2.5 rounded-xl bg-[#181818] border border-[#333333] flex flex-col gap-2"
+                            className="p-2.5 rounded-xl bg-[#1C1C1C] border border-[#3E3E3E] flex flex-col gap-2"
                           >
                             <div className="min-w-0">
                               <div className="text-xs font-bold text-white truncate">
@@ -510,7 +510,7 @@ export function ParentCardModal({
                                   className={`flex-1 min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors flex items-center justify-center gap-1 ${
                                     isAllowed
                                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                      : 'bg-[#222222] text-gray-400 border-[#383838] hover:text-white'
+                                      : 'bg-[#262626] text-gray-400 border-[#404040] hover:text-white'
                                   }`}
                                 >
                                   <Eye className="w-3.5 h-3.5" />
@@ -523,7 +523,7 @@ export function ParentCardModal({
                                 className={`flex-1 min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors flex items-center justify-center gap-1 ${
                                   isDenied
                                     ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                                    : 'bg-[#222222] text-gray-400 border-[#383838] hover:text-white'
+                                    : 'bg-[#262626] text-gray-400 border-[#404040] hover:text-white'
                                 }`}
                               >
                                 <EyeOff className="w-3.5 h-3.5" />
@@ -545,7 +545,7 @@ export function ParentCardModal({
               type="button"
               disabled={submitting}
               onClick={onClose}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl border border-[#444444] text-sm font-medium text-gray-300 hover:bg-[#2A2A2A] transition-colors"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#2F2F2F] hover:bg-[#383838] border border-[#444444] text-sm font-medium text-gray-200 hover:text-white transition-colors"
             >
               إلغاء والعودة
             </button>

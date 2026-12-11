@@ -66,6 +66,10 @@ import {
   Search,
   Type,
   RefreshCw as SyncIcon,
+  Ruler,
+  Send,
+  Volume2,
+  Settings,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { v4 as uuidv4 } from 'uuid';
@@ -76,7 +80,14 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   EMPTY_VISIBILITY,
   FIXED_CLIENTS_BOARD_ID,
+  FIXED_SALES_BOARD_ID,
+  FIXED_DESIGNERS_BOARD_ID,
+  DEFAULT_FINISHING_CATEGORIES,
   isClientsBoard,
+  isSalesBoard,
+  isDesignersBoard,
+  isUserInSales,
+  isUserDesignerOnly,
   generateNextClientCode,
   ensureFixedClientsBoardInFirestore,
   resolveWorkspaceSession,
@@ -95,6 +106,9 @@ import {
   subscribeManagedUsers,
   subscribeUserInvites,
   subscribeUserNotifications,
+  subscribeFinishingCategories,
+  dispatchSalesTaskToDesignerInFirestore,
+  submitDesignerDesignInFirestore,
   sendNotificationInFirestore,
   updateCardVisibilityInFirestore,
   subscribeBoards,
@@ -109,6 +123,7 @@ import {
   moveCardAcrossBoardsInFirestore,
   importLocalBoardsToFirestore,
   getBoardCardsCount,
+  isTransientFirestoreConnectionError,
   type BoardKind,
   type DepartmentRecord,
   type ManagedUserRecord,
@@ -121,6 +136,22 @@ import {
   type WorkspaceSession,
   type FirestoreBoardRecord,
   type FirestoreCardRecord,
+  type FinishingCategoryRecord,
+  type OrderReferenceFile,
+  type OrderSpecs,
+  type DesignSubmissionRecord,
+  type SalesTaskStatus,
+  type TaskLifecycleStatus,
+  type TaskAssignmentRecord,
+  type TaskCommentRecord,
+  TASK_LIFECYCLE_META,
+  filterCardsForStrictVisibility,
+  canUserCreateTask,
+  canUserEditTaskDetails,
+  canUserDeleteOrArchiveTask,
+  checkDeadlinesAndDispatchAlerts,
+  triggerDesktopNotificationViaServiceWorker,
+  playNotificationChimeIfEnabled,
 } from './firebase';
 import {
   AuthScreen,
@@ -133,12 +164,27 @@ import {
   UserHeaderBadge,
   DEPT_COLORS,
 } from './AdminWorkspace';
+import {
+  ForcePasswordChangeModal,
+  ViewAsUserBanner,
+  PermissionsMatrixModal,
+  EnterpriseTaskRoutingModal,
+  TaskLifecycleAndCommentsPanel,
+  NotificationSettingsAndWebPushModal,
+  AdminEnterpriseDashboardModal,
+  EnterpriseSearchFilterBar,
+  EnterpriseSidebarTriggerButton,
+  DEFAULT_ENTERPRISE_FILTERS,
+  type EnterpriseFilterState,
+} from './EnterpriseSystem';
 import { FontSelectorModal } from './FontSelectorModal';
 import { getUserFontPreference, applyFontToDOM } from './fontManager';
 import { MobileBottomNav } from './MobileBottomNav';
 import { ParentCardModal, type ParentCardModalData } from './ParentCardModal';
 import { SmoothDropdown } from './SmoothDropdown';
 import { AdaptiveCardImage } from './AdaptiveCardImage';
+import { SalesTaskPage } from './SalesTaskPage';
+import { uploadFileToGofile } from './gofileService';
 
 const SMOOTH_EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -358,15 +404,15 @@ function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () 
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.985 }}
           transition={{ duration: 0.26, ease: SMOOTH_EASE }}
-          className="fixed inset-0 z-[72] overflow-y-auto bg-[#181818] text-white flex flex-col"
+          className="fixed inset-0 z-[72] overflow-y-auto uiverse-dot-pattern-bg text-white flex flex-col"
         >
-      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-3.5">
+      <header className="sticky top-0 z-30 bg-[#141414] border-b border-[#2A2A2A] px-4 sm:px-8 py-3.5">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2F2F2F] hover:bg-[#383838] border border-[#444444] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
             >
               <ArrowRight className="w-4 h-4 text-blue-400" />
               <span>رجوع</span>
@@ -385,8 +431,8 @@ function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () 
       </header>
 
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-8 md:pl-20 py-6 sm:py-10 pb-28 md:pb-12">
-        <section className="bg-[#222222] border border-[#383838] rounded-2xl p-5 sm:p-7 space-y-5">
-          <div className="bg-[#191919] border border-emerald-500/30 rounded-xl p-4 text-xs sm:text-sm text-gray-300 space-y-1.5">
+        <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-7 space-y-5">
+          <div className="bg-[#1C1C1C] border border-emerald-500/30 rounded-xl p-4 text-xs sm:text-sm text-gray-300 space-y-1.5">
             <div className="flex items-center gap-2 text-emerald-400 font-bold">
               <Check className="w-4 h-4" />
               <span>الحفظ المباشر الذكي مفعل تلقائياً</span>
@@ -408,7 +454,7 @@ function ImgbbSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () 
               onChange={(e) => setKey(e.target.value)}
               placeholder="اتركه فارغاً للاعتماد على الرفع المباشر الفوري..."
               dir="ltr"
-              className="w-full min-h-[44px] px-3.5 py-2.5 bg-[#161616] border border-[#444444] rounded-xl text-sm focus:outline-none focus:border-blue-500 font-mono text-white placeholder-gray-500"
+              className="w-full min-h-[44px] px-3.5 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-sm focus:outline-none focus:border-blue-500 font-mono text-white placeholder-gray-500"
             />
           </div>
 
@@ -466,6 +512,27 @@ export interface Card {
   checklist?: { id: string; text: string; done: boolean }[];
   subCards?: Card[]; // Recursive nested cards! Supports cards inside cards inside cards
   completed?: boolean;
+  taskStatus?: SalesTaskStatus;
+  orderSpecs?: OrderSpecs;
+  referenceFiles?: OrderReferenceFile[];
+  voiceNoteUrl?: string;
+  voiceNoteGofileUrl?: string;
+  assignedDesignerId?: string;
+  assignedDesignerName?: string;
+  createdByUid?: string;
+  createdByName?: string;
+  designSubmission?: DesignSubmissionRecord;
+  lifecycleStatus?: TaskLifecycleStatus;
+  isParentCard?: boolean;
+  isDefaultInbox?: boolean;
+  parentCardId?: string;
+  parentCardTitle?: string;
+  assignments?: TaskAssignmentRecord[];
+  comments?: TaskCommentRecord[];
+  tags?: string[];
+  revisionNotes?: string;
+  archived?: boolean;
+  isolatedFromParentCard?: boolean;
   visibilityMode?: VisibilityMode;
   allowedDepartmentIds?: string[];
   deniedDepartmentIds?: string[];
@@ -775,14 +842,14 @@ function BoardSwitcherModal({
   );
 
   return (
-    <div className="min-h-screen bg-[#181818] text-white flex flex-col">
-      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-3.5">
+    <div className="min-h-screen bg-transparent text-white flex flex-col">
+      <header className="sticky top-0 z-30 bg-[#141414] border-b border-[#2A2A2A] px-4 sm:px-8 py-3.5">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2F2F2F] hover:bg-[#383838] border border-[#444444] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
             >
               <ArrowRight className="w-4 h-4 text-blue-400" />
               <span>رجوع</span>
@@ -804,7 +871,7 @@ function BoardSwitcherModal({
               onClose();
               onGoHome();
             }}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#444444] text-xs font-bold text-gray-200 hover:text-white flex items-center gap-1.5 shrink-0 transition-colors"
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2F2F2F] hover:bg-[#383838] border border-[#444444] text-xs font-bold text-gray-200 hover:text-white flex items-center gap-1.5 shrink-0 transition-colors"
           >
             <Home className="w-4 h-4 text-blue-400" />
             <span>كل البوردات</span>
@@ -820,12 +887,12 @@ function BoardSwitcherModal({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="ابحث باسم البورد..."
-            className="w-full min-h-[44px] pr-10 pl-4 py-2.5 bg-[#222222] border border-[#3E3E3E] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+            className="w-full min-h-[44px] pr-10 pl-4 py-2.5 bg-[#262626] border border-[#383838] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
           />
         </div>
 
         {filteredBoards.length === 0 ? (
-          <div className="bg-[#222222] border border-dashed border-[#3C3C3C] rounded-2xl p-10 text-center text-sm text-gray-400">
+          <div className="bg-[#262626] border border-dashed border-[#383838] rounded-2xl p-10 text-center text-sm text-gray-400">
             لا توجد بوردات مطابقة للبحث.
           </div>
         ) : (
@@ -846,8 +913,8 @@ function BoardSwitcherModal({
                     isCurrent
                       ? 'bg-blue-600/15 border-blue-500/60 text-white'
                       : isClients
-                      ? 'bg-[#222222] hover:bg-[#2A2A2A] border-amber-500/40 hover:border-amber-400/70 text-gray-200'
-                      : 'bg-[#222222] hover:bg-[#2A2A2A] border-[#383838] hover:border-blue-500/50 text-gray-200'
+                      ? 'bg-[#262626] hover:bg-[#2C2C2C] border-amber-500/40 hover:border-amber-400/70 text-gray-200'
+                      : 'bg-[#262626] hover:bg-[#2C2C2C] border-[#383838] hover:border-blue-500/50 text-gray-200'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -952,15 +1019,15 @@ function MoveCardModal({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.985 }}
           transition={{ duration: 0.26, ease: SMOOTH_EASE }}
-          className="fixed inset-0 z-[72] overflow-y-auto bg-[#181818] text-white flex flex-col"
+          className="fixed inset-0 z-[72] overflow-y-auto uiverse-dot-pattern-bg text-white flex flex-col"
         >
-      <header className="sticky top-0 z-30 bg-[#202020]/95 backdrop-blur-md border-b border-[#333333] px-4 sm:px-8 py-3.5">
+      <header className="sticky top-0 z-30 bg-[#141414] border-b border-[#2A2A2A] px-4 sm:px-8 py-3.5">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2A2A2A] hover:bg-[#353535] border border-[#404040] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2F2F2F] hover:bg-[#383838] border border-[#444444] text-gray-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0"
             >
               <ArrowRight className="w-4 h-4 text-blue-400" />
               <span>رجوع</span>
@@ -980,7 +1047,7 @@ function MoveCardModal({
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-8 md:pl-20 py-6 pb-28 md:pb-12 space-y-6">
         {/* Step 1: Select Destination Board */}
-        <section className="bg-[#222222] border border-[#363636] rounded-2xl p-5 sm:p-6 space-y-4">
+        <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 space-y-4">
           <h2 className="text-sm font-bold text-white">1. اختر اللوحة المستهدفة</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {boards.map((b) => {
@@ -997,7 +1064,7 @@ function MoveCardModal({
                   className={`min-h-[52px] text-right px-4 py-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
                     selected
                       ? 'bg-blue-600/20 border-blue-500 text-white'
-                      : 'bg-[#181818] border-[#363636] text-gray-300 hover:border-[#505050]'
+                      : 'bg-[#1C1C1C] border-[#444444] text-gray-300 hover:border-[#555555]'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -1016,7 +1083,7 @@ function MoveCardModal({
         </section>
 
         {/* Step 2: Select Destination Column */}
-        <section className="bg-[#222222] border border-[#363636] rounded-2xl p-5 sm:p-6 space-y-4">
+        <section className="bg-[#262626] border border-[#383838] rounded-2xl p-5 sm:p-6 space-y-4">
           <h2 className="text-sm font-bold text-white">2. اختر القائمة المستهدفة</h2>
           {availableColumns.length === 0 ? (
             <p className="text-xs sm:text-sm text-gray-400 py-6 text-center border border-dashed border-[#383838] rounded-xl">
@@ -1034,7 +1101,7 @@ function MoveCardModal({
                     className={`min-h-[48px] text-right px-4 py-3 rounded-xl border transition-all flex items-center justify-between gap-2 ${
                       selected
                         ? 'bg-emerald-600/20 border-emerald-500 text-emerald-100 font-bold'
-                        : 'bg-[#181818] border-[#363636] text-gray-300 hover:border-[#505050]'
+                        : 'bg-[#1C1C1C] border-[#444444] text-gray-300 hover:border-[#555555]'
                     }`}
                   >
                     <span className="text-sm truncate">{c.title}</span>
@@ -1262,6 +1329,8 @@ function TaskDetailsPage({
   onUpdateCardVisibility,
   allBoards,
   onSyncCardToBoards,
+  onDispatchDraftToDesigner,
+  onSubmitDesignerDesign,
   onOpenNotifications,
   onSignOut,
 }: {
@@ -1289,6 +1358,8 @@ function TaskDetailsPage({
   onUpdateCardVisibility?: (nextVis: VisibilityConfig, notifyUsers?: boolean) => void;
   allBoards?: FirestoreBoardRecord[];
   onSyncCardToBoards?: (desiredBoardIds: string[]) => Promise<void>;
+  onDispatchDraftToDesigner?: (designer: { uid: string; displayName: string }) => Promise<void>;
+  onSubmitDesignerDesign?: (submission: DesignSubmissionRecord) => Promise<void>;
   onOpenNotifications?: () => void;
   onSignOut: () => void;
 }) {
@@ -1311,10 +1382,98 @@ function TaskDetailsPage({
   const [isSyncingBoards, setIsSyncingBoards] = useState(false);
   const [syncSavedMsg, setSyncSavedMsg] = useState(false);
 
-  const canEdit = isAdmin || permissions.canEditCards;
-  const canCreate = isAdmin || permissions.canCreateCards;
-  const canMove = isAdmin || permissions.canMoveCards;
-  const canDelete = isAdmin || permissions.canDeleteCards;
+  // Designer submission & Draft dispatch states
+  const [isSubmittingDesign, setIsSubmittingDesign] = useState(false);
+  const [designUploadPct, setDesignUploadPct] = useState(0);
+  const [designNotes, setDesignNotes] = useState('');
+  const [designSubmittedSuccess, setDesignSubmittedSuccess] = useState(false);
+  const [draftTargetDesignerUid, setDraftTargetDesignerUid] = useState(card.assignedDesignerId || '');
+  const [isDispatchingDraft, setIsDispatchingDraft] = useState(false);
+  const designFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Strict RBAC enforcement using enterprise role matrix
+  const isDesignerViewer =
+    !isAdmin &&
+    Boolean(
+      (card.assignedDesignerId &&
+        card.assignedDesignerId === currentProfile.uid &&
+        card.createdByUid !== currentProfile.uid) ||
+        isUserDesignerOnly(currentProfile, isAdmin, departments, allBoards || []) ||
+        isDesignersBoard({ id: boardId, title: boardTitle }) ||
+        currentProfile.jobRole === 'designer'
+    );
+
+  const canEdit =
+    !isDesignerViewer &&
+    canUserEditTaskDetails(currentProfile, card) &&
+    (isAdmin || permissions.canEditCards);
+  const canCreate =
+    !isDesignerViewer &&
+    canUserCreateTask(currentProfile, boardId) &&
+    (isAdmin || permissions.canCreateCards);
+  const canMove = !isDesignerViewer && (isAdmin || permissions.canMoveCards);
+  const canDelete =
+    !isDesignerViewer &&
+    canUserDeleteOrArchiveTask(currentProfile, card) &&
+    (isAdmin || permissions.canDeleteCards);
+  const canSubmitDesign = Boolean(
+    isDesignerViewer ||
+      (card.assignedDesignerId && card.assignedDesignerId === currentProfile.uid) ||
+      (card.assignments || []).some((a) => a.assigneeUid === currentProfile.uid) ||
+      isAdmin
+  );
+
+  const availableDesignersForDraft = useMemo(() => {
+    const activeUsers = users.filter((u) => u.active);
+    const designDepts = departments
+      .filter((d) => {
+        const n = d.name.toLowerCase();
+        return d.id === 'dept-design' || n.includes('مصمم') || n.includes('تصميم') || n.includes('design');
+      })
+      .map((d) => d.id);
+    const matched = activeUsers.filter((u) =>
+      u.departmentIds.some(
+        (dId) => designDepts.includes(dId) || dId === 'dept-design' || dId.toLowerCase().includes('design')
+      )
+    );
+    return matched.length > 0 ? matched : activeUsers;
+  }, [users, departments]);
+
+  const handleDesignerUploadAndSubmit = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onSubmitDesignerDesign) return;
+    setIsSubmittingDesign(true);
+    setDesignUploadPct(10);
+    setUploadError(null);
+    setDesignSubmittedSuccess(false);
+    try {
+      const uploaded = await uploadFileToGofile(file, file.name, (pct) => {
+        setDesignUploadPct(pct);
+      });
+      const submission: DesignSubmissionRecord = {
+        imageUrl: uploaded.previewUrl || uploaded.gofileUrl,
+        gofileUrl: uploaded.gofileUrl,
+        fileName: uploaded.fileName,
+        submittedByUid: currentProfile.uid,
+        submittedByName: currentProfile.displayName,
+        submittedAt: new Date().toISOString(),
+        notes: designNotes.trim() || undefined,
+      };
+      await onSubmitDesignerDesign(submission);
+      setDesignSubmittedSuccess(true);
+      confetti({
+        particleCount: 70,
+        spread: 65,
+        origin: { y: 0.6 },
+      });
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'تعذر رفع وإرسال التصميم عبر Gofile');
+    } finally {
+      setIsSubmittingDesign(false);
+      setDesignUploadPct(0);
+    }
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1536,12 +1695,12 @@ function TaskDetailsPage({
       </AnimatePresence>
 
       {/* Compact Sticky Mobile Top Bar (< md) */}
-      <header className="md:hidden sticky top-0 z-30 bg-[#1F1F1F]/95 backdrop-blur-md border-b border-[#333333] px-3 py-2.5 flex items-center justify-between gap-2">
+      <header className="md:hidden sticky top-0 z-30 bg-[#141414] border-b border-[#2A2A2A] px-3 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[40px] px-3 py-2 rounded-xl bg-[#2A2A2A] active:bg-[#383838] border border-[#424242] text-gray-100 text-xs font-bold flex items-center gap-1 shrink-0"
+            className="min-h-[40px] px-3 py-2 rounded-xl bg-[#2F2F2F] active:bg-[#383838] border border-[#444444] text-gray-100 text-xs font-bold flex items-center gap-1 shrink-0"
             title="رجوع"
           >
             <ArrowRight className="w-4 h-4 text-blue-400" />
@@ -1593,7 +1752,7 @@ function TaskDetailsPage({
       </header>
 
       {/* Full Top Bar with Breadcrumbs & Actions (Tablet & Desktop) */}
-      <header className="hidden md:flex sticky top-0 z-40 bg-[#242424]/95 backdrop-blur-md border-b border-[#363636] px-6 lg:px-8 py-3.5 items-center justify-between gap-4">
+      <header className="hidden md:flex sticky top-0 z-40 bg-[#141414] border-b border-[#2A2A2A] px-6 lg:px-8 py-3.5 items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
@@ -2084,6 +2243,384 @@ function TaskDetailsPage({
               </AnimatePresence>
             </section>
 
+            {/* DESIGNER SUBMIT DESIGN SECTION (زر إرسال التصميم للمصمم كصورة عبر ImgBB — بدون صلاحية تعديل المهمة) */}
+            {path.length === 1 && (canSubmitDesign || card.designSubmission) && (
+              <section className="bg-[#262626] border border-purple-500/40 rounded-2xl p-4 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-300 shrink-0">
+                      <Upload className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                        <span>قسم إرسال التصميم النهائي</span>
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">
+                          ImgBB
+                        </span>
+                      </h3>
+                      <p className="text-[11px] sm:text-xs text-gray-300 mt-0.5">
+                        {isDesignerViewer
+                          ? 'حساب المصمم للعرض فقط ولا يعدل في تفاصيل المهمة — يمكنك رفع وإرسال صورة التصميم عبر ImgBB من هنا مباشرة'
+                          : card.assignedDesignerName
+                          ? `المصمم المسؤول: ${card.assignedDesignerName}`
+                          : 'رفع ومعاينة صورة التصميم النهائي للمهمة'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {card.taskStatus && (
+                    <span
+                      className={`px-3 py-1 rounded-xl text-xs font-bold border ${
+                        card.taskStatus === 'design_submitted'
+                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                          : card.taskStatus === 'sent_to_designer'
+                          ? 'bg-purple-500/20 border-purple-500/40 text-purple-200'
+                          : 'bg-blue-500/20 border-blue-500/40 text-blue-200'
+                      }`}
+                    >
+                      {card.taskStatus === 'design_submitted'
+                        ? 'تم إرسال التصميم'
+                        : card.taskStatus === 'sent_to_designer'
+                        ? 'بانتظار إرسال التصميم من المصمم'
+                        : 'مسودة خاصة'}
+                    </span>
+                  )}
+                </div>
+
+                {/* Display Submitted Design if already uploaded */}
+                {card.designSubmission && (
+                  <div className="p-4 rounded-xl bg-[#1C1C1C] border border-emerald-500/35 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-emerald-300 flex items-center gap-2">
+                        <Check className="w-4 h-4" />
+                        <span>
+                          تم رفع صورة التصميم بواسطة ({card.designSubmission.submittedByName})
+                        </span>
+                      </div>
+                      {/^https?:\/\//i.test(card.designSubmission.gofileUrl) && (
+                        <a
+                          href={card.designSubmission.gofileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+                        >
+                          <span>فتح رابط الصورة (ImgBB)</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+
+                    {card.designSubmission.imageUrl && (
+                      <AdaptiveCardImage
+                        src={card.designSubmission.imageUrl}
+                        alt={card.designSubmission.fileName || card.title}
+                        variant="details"
+                      />
+                    )}
+
+                    {card.designSubmission.notes && (
+                      <div className="text-xs text-gray-300 bg-[#242424] p-3 rounded-xl border border-[#3E3E3E]">
+                        <span className="text-gray-400 font-bold">ملاحظة المصمم: </span>
+                        {card.designSubmission.notes}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Upload / Submit Design Button for Designer (or Admin) */}
+                {canSubmitDesign && onSubmitDesignerDesign && (
+                  <div className="space-y-3 pt-1">
+                    <input
+                      ref={designFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleDesignerUploadAndSubmit}
+                      className="hidden"
+                    />
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <input
+                        type="text"
+                        value={designNotes}
+                        onChange={(e) => setDesignNotes(e.target.value)}
+                        placeholder="ملاحظة اختيارية مع التصميم قبل الإرسال..."
+                        className="flex-1 min-h-[44px] px-3.5 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSubmittingDesign}
+                        onClick={() => designFileInputRef.current?.click()}
+                        className="min-h-[46px] px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs sm:text-sm font-bold shadow-lg shadow-purple-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0"
+                      >
+                        {isSubmittingDesign ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>جاري رفع صورة التصميم عبر ImgBB ({designUploadPct}%)...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Send className="w-4 h-4" />
+                            <span>
+                              {card.designSubmission ? 'تحديث وإعادة إرسال التصميم' : 'إرسال التصميم (رفع صورة)'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {designSubmittedSuccess && (
+                      <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-300 font-bold flex items-center gap-2">
+                        <Check className="w-4 h-4" />
+                        <span>تم رفع صورة التصميم عبر ImgBB وإرسالها لحساب السيلز والمدير بنجاح!</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* SEND SAVED DRAFT TO DESIGNER SECTION (إرسال المسودة المحفوظة لمصمم محدد) */}
+            {path.length === 1 &&
+              card.taskStatus === 'draft' &&
+              !isDesignerViewer &&
+              onDispatchDraftToDesigner && (
+                <section className="bg-[#262626] border border-blue-500/40 rounded-2xl p-4 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                        <Send className="w-4 h-4 text-blue-400" />
+                        <span>هذه المهمة محفوظة كمسودة خاصة في حسابك</span>
+                      </h3>
+                      <p className="text-xs text-gray-400 mt-0.5">
+                        اختر المصمم المحدد لإرسال المهمة لبورد المصممين وتنبيهه فوراً
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <select
+                      value={draftTargetDesignerUid}
+                      onChange={(e) => setDraftTargetDesignerUid(e.target.value)}
+                      className="flex-1 min-h-[44px] px-3.5 py-2.5 bg-[#1C1C1C] border border-[#444444] rounded-xl text-xs sm:text-sm text-white focus:outline-none focus:border-blue-500"
+                    >
+                      <option value="">-- اختر المصمم المحدد من القائمة --</option>
+                      {availableDesignersForDraft.map((d) => (
+                        <option key={d.uid} value={d.uid}>
+                          {d.displayName} ({d.email})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!draftTargetDesignerUid || isDispatchingDraft}
+                      onClick={async () => {
+                        const target = availableDesignersForDraft.find(
+                          (u) => u.uid === draftTargetDesignerUid
+                        );
+                        if (!target) return;
+                        setIsDispatchingDraft(true);
+                        try {
+                          await onDispatchDraftToDesigner({
+                            uid: target.uid,
+                            displayName: target.displayName,
+                          });
+                        } finally {
+                          setIsDispatchingDraft(false);
+                        }
+                      }}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {isDispatchingDraft ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>إرسال لبورد المصممين</span>
+                    </button>
+                  </div>
+                </section>
+              )}
+
+            {/* ORDER SPECS & FINISHINGS SECTION (بيانات الطلب والتسليم والتشطيبات) */}
+            {path.length === 1 &&
+              (card.orderSpecs ||
+                (card.referenceFiles && card.referenceFiles.length > 0) ||
+                card.voiceNoteUrl ||
+                card.voiceNoteGofileUrl) && (
+                <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-6 space-y-5">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                      <Ruler className="w-4 h-4 text-blue-400" />
+                      <span>بيانات الطلب والتسليم والتشطيبات</span>
+                    </h3>
+                    {card.assignedDesignerName && (
+                      <span className="px-2.5 py-1 rounded-lg bg-purple-500/15 border border-purple-500/35 text-purple-300 text-xs font-bold">
+                        المصمم: {card.assignedDesignerName}
+                      </span>
+                    )}
+                  </div>
+
+                  {card.orderSpecs && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                      {card.orderSpecs.size && (
+                        <div className="p-3 rounded-xl bg-[#1C1C1C] border border-[#363636]">
+                          <div className="text-[11px] text-gray-400">المقاس</div>
+                          <div className="text-sm font-bold text-white mt-0.5">
+                            {card.orderSpecs.size}
+                          </div>
+                        </div>
+                      )}
+                      {card.orderSpecs.quantity && (
+                        <div className="p-3 rounded-xl bg-[#1C1C1C] border border-[#363636]">
+                          <div className="text-[11px] text-gray-400">الكمية</div>
+                          <div className="text-sm font-bold text-white mt-0.5">
+                            {card.orderSpecs.quantity}
+                          </div>
+                        </div>
+                      )}
+                      {card.orderSpecs.paperMaterial && (
+                        <div className="p-3 rounded-xl bg-[#1C1C1C] border border-[#363636]">
+                          <div className="text-[11px] text-gray-400">خامة الورق</div>
+                          <div className="text-sm font-bold text-blue-300 mt-0.5">
+                            {card.orderSpecs.paperMaterial}
+                          </div>
+                        </div>
+                      )}
+                      {card.orderSpecs.printDurationDays && (
+                        <div className="p-3 rounded-xl bg-[#1C1C1C] border border-[#363636]">
+                          <div className="text-[11px] text-gray-400">مدة الطباعة بدون التصميم</div>
+                          <div className="text-sm font-bold text-white mt-0.5">
+                            {card.orderSpecs.printDurationDays} يوم
+                          </div>
+                        </div>
+                      )}
+                      {!isDesignerViewer && card.orderSpecs.totalPrice && (
+                        <div className="p-3 rounded-xl bg-[#1C1C1C] border border-[#363636]">
+                          <div className="text-[11px] text-gray-400">سعر الأوردر الإجمالي</div>
+                          <div className="text-sm font-bold text-emerald-300 mt-0.5">
+                            {card.orderSpecs.totalPrice} ج.م
+                          </div>
+                        </div>
+                      )}
+                      {!isDesignerViewer && card.orderSpecs.depositAmount && (
+                        <div className="p-3 rounded-xl bg-[#1C1C1C] border border-[#363636]">
+                          <div className="text-[11px] text-gray-400">العربون المدفوع</div>
+                          <div className="text-sm font-bold text-amber-300 mt-0.5">
+                            {card.orderSpecs.depositAmount} ج.م
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Selected Finishings */}
+                  {card.orderSpecs?.selectedFinishings &&
+                    Object.keys(card.orderSpecs.selectedFinishings).length > 0 && (
+                      <div className="space-y-2 pt-2 border-t border-[#343434]">
+                        <div className="text-xs font-bold text-amber-300">التشطيبات المطلوبة:</div>
+                        <div className="flex flex-wrap gap-2">
+                          {Object.entries(card.orderSpecs.selectedFinishings).map(([cat, opt]) => (
+                            <span
+                              key={cat}
+                              className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-bold text-amber-200"
+                            >
+                              {cat}: <span className="text-white">{opt}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {card.orderSpecs?.extraFinishingNotes && (
+                    <div className="p-3 rounded-xl bg-[#1C1C1C] border border-[#363636] text-xs text-gray-200">
+                      <span className="text-gray-400 font-bold">ملاحظات تشطيب إضافية: </span>
+                      {card.orderSpecs.extraFinishingNotes}
+                    </div>
+                  )}
+
+                  {/* Voice Note Player */}
+                  {(card.voiceNoteUrl || card.voiceNoteGofileUrl) && (
+                    <div className="p-3.5 rounded-xl bg-[#1C1C1C] border border-emerald-500/30 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                          <Volume2 className="w-4 h-4" />
+                          <span>تسجيل صوتي مرفق للمصمم (ريكورد)</span>
+                        </div>
+                        {card.voiceNoteGofileUrl && (
+                          <a
+                            href={card.voiceNoteGofileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-300 text-[11px] font-bold flex items-center gap-1"
+                          >
+                            <span>فتح عبر Gofile</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                      {card.voiceNoteUrl && (
+                        <audio controls src={card.voiceNoteUrl} className="w-full h-9" />
+                      )}
+                    </div>
+                  )}
+
+                  {/* Reference Files (Images via ImgBB, PDFs via Gofile) */}
+                  {card.referenceFiles && card.referenceFiles.length > 0 && (
+                    <div className="space-y-2.5 pt-2 border-t border-[#343434]">
+                      <div className="text-xs font-bold text-blue-300">
+                        الملفات المرجعية للمصمم (الصور عبر ImgBB · ملفات PDF عبر Gofile):
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {card.referenceFiles.map((rf) => (
+                          <div
+                            key={rf.id}
+                            className="p-3 rounded-xl bg-[#1C1C1C] border border-[#363636] space-y-2"
+                          >
+                            {rf.fileType === 'image' && (rf.previewUrl || rf.gofileUrl) && (
+                              <AdaptiveCardImage
+                                src={rf.previewUrl || rf.gofileUrl}
+                                alt={rf.name}
+                                containerClassName="rounded-lg max-h-48"
+                                maxHeightClass="max-h-48"
+                              />
+                            )}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-gray-200 truncate">
+                                {rf.name}
+                              </span>
+                              {rf.fileType === 'image' ? (
+                                /^https?:\/\//i.test(rf.gofileUrl) ? (
+                                  <a
+                                    href={rf.gofileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold flex items-center gap-1 shrink-0"
+                                  >
+                                    <span>ImgBB</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                ) : (
+                                  <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold shrink-0">
+                                    ImgBB
+                                  </span>
+                                )
+                              ) : (
+                                <a
+                                  href={rf.gofileUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1 rounded-lg bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/40 text-blue-200 text-[11px] font-bold flex items-center gap-1 shrink-0"
+                                >
+                                  <span>تحميل PDF (Gofile)</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+
             {/* SUB-CARDS SECTION (كروت داخل كروت داخل كروت) */}
             <section className="bg-[#262626] border border-[#383838] rounded-2xl p-4 sm:p-6 space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-2">
@@ -2305,6 +2842,18 @@ function TaskDetailsPage({
                 </form>
               )}
             </section>
+
+            {/* Enterprise Task Lifecycle Status, Multi-Assignee Progress, Tags, and Shared Comments/@mentions */}
+            {!isClients && currentProfile && (
+              <TaskLifecycleAndCommentsPanel
+                actor={currentProfile}
+                boardId={boardId}
+                card={card}
+                allBoards={allBoards || []}
+                allUsers={users}
+                onCardUpdated={onUpdateCard}
+              />
+            )}
           </div>
 
           {/* Sidebar / Properties Panel (2-column grid on tablets, sticky right rail on desktop) */}
@@ -2730,10 +3279,17 @@ function SortableCard({
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const cardFileInputRef = useRef<HTMLInputElement>(null);
 
-  const canEdit = isAdmin || permissions.canEditCards;
-  const canCreate = isAdmin || permissions.canCreateCards;
-  const canMove = isAdmin || permissions.canMoveCards;
-  const canDelete = isAdmin || permissions.canDeleteCards;
+  const isDesignerCardViewer =
+    !isAdmin &&
+    Boolean(
+      (card.assignedDesignerId && card.createdByUid && card.assignedDesignerId !== card.createdByUid) ||
+        isDesignersBoard(boards.find((b) => b.id === currentBoardId))
+    );
+
+  const canEdit = !isDesignerCardViewer && (isAdmin || permissions.canEditCards);
+  const canCreate = !isDesignerCardViewer && (isAdmin || permissions.canCreateCards);
+  const canMove = !isDesignerCardViewer && (isAdmin || permissions.canMoveCards);
+  const canDelete = !isDesignerCardViewer && (isAdmin || permissions.canDeleteCards);
 
   const handleCardImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -3021,6 +3577,83 @@ function SortableCard({
                       <SyncIcon className="w-2.5 h-2.5" />
                       متزامن
                     </span>
+                  )}
+
+                  {card.isDefaultInbox && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300 bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.5 rounded">
+                      المهام الواردة
+                    </span>
+                  )}
+
+                  {card.lifecycleStatus && TASK_LIFECYCLE_META[card.lifecycleStatus] && (
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                        TASK_LIFECYCLE_META[card.lifecycleStatus].badgeClass
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          TASK_LIFECYCLE_META[card.lifecycleStatus].dotClass
+                        }`}
+                      />
+                      {TASK_LIFECYCLE_META[card.lifecycleStatus].label}
+                    </span>
+                  )}
+
+                  {card.tags &&
+                    card.tags.slice(0, 3).map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center text-[10px] font-medium text-blue-200 bg-blue-500/15 border border-blue-500/30 px-1.5 py-0.5 rounded"
+                      >
+                        #{tag}
+                      </span>
+                    ))}
+
+                  {card.taskStatus === 'draft' && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-300 bg-blue-500/20 border border-blue-500/40 px-1.5 py-0.5 rounded">
+                      مسودة خاصة
+                    </span>
+                  )}
+
+                  {card.taskStatus === 'sent_to_designer' && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-purple-300 bg-purple-500/20 border border-purple-500/40 px-1.5 py-0.5 rounded">
+                      {card.assignedDesignerName ? `للمصمم: ${card.assignedDesignerName}` : 'بانتظار التصميم'}
+                    </span>
+                  )}
+
+                  {card.taskStatus === 'design_submitted' && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300 bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.5 rounded">
+                      <Check className="w-2.5 h-2.5" />
+                      تم إرسال التصميم
+                    </span>
+                  )}
+
+                  {card.orderSpecs?.size && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-gray-200 bg-[#222222] border border-[#444444] px-1.5 py-0.5 rounded">
+                      {card.orderSpecs.size}
+                    </span>
+                  )}
+
+                  {card.orderSpecs?.quantity && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-200 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">
+                      {card.orderSpecs.quantity}
+                    </span>
+                  )}
+
+                  {isDesignerCardViewer && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenDetails(card.id);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="w-full mt-1.5 py-1.5 px-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>{card.designSubmission ? 'تحديث التصميم المرسل' : 'إرسال التصميم (ImgBB)'}</span>
+                    </button>
                   )}
 
                   {/* Sub-cards badge with toggle */}
@@ -3364,6 +3997,8 @@ function DroppableColumn({
   onOpenColumnVisibility,
   onOpenCardVisibility,
   disableCardDrag = false,
+  isSales = false,
+  onOpenSalesTaskPage,
 }: {
   column: Column;
   isClients?: boolean;
@@ -3384,6 +4019,8 @@ function DroppableColumn({
   onOpenColumnVisibility?: (col: Column) => void;
   onOpenCardVisibility?: (card: Card, columnId: string) => void;
   disableCardDrag?: boolean;
+  isSales?: boolean;
+  onOpenSalesTaskPage?: (mode: 'create_task' | 'manage_finishings') => void;
 }) {
   const [isAdding, setIsAdding] = useState(false);
   const [newCardTitle, setNewCardTitle] = useState('');
@@ -3394,8 +4031,9 @@ function DroppableColumn({
   const phoneInputRef = useRef<HTMLInputElement>(null);
   const columnTitleInputRef = useRef<HTMLInputElement>(null);
 
-  const canCreate = isAdmin || permissions.canCreateCards;
-  const canMoveColumn = isAdmin || permissions.canMoveCards;
+  const isDesignersOnlyBoard = currentBoardId === FIXED_DESIGNERS_BOARD_ID && !isAdmin;
+  const canCreate = !isDesignersOnlyBoard && (isAdmin || permissions.canCreateCards);
+  const canMoveColumn = !isDesignersOnlyBoard && (isAdmin || permissions.canMoveCards);
   const linkedDept = column.departmentId
     ? departments.find((d) => d.id === column.departmentId)
     : undefined;
@@ -3702,27 +4340,39 @@ function DroppableColumn({
                   </div>
                 </motion.div>
               ) : (
-                <motion.button
-                  key="add-card-btn"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.14 }}
-                  onClick={() => setIsAdding(true)}
-                  className="w-full flex items-center gap-2 p-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-[#333333] rounded-xl transition-colors"
-                >
-                  {isClients ? (
-                    <>
-                      <UserPlus className="w-4 h-4 text-amber-400" />
-                      <span>إضافة عميل جديد</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="w-4 h-4 text-blue-400" />
-                      <span>إضافة مهمة جديدة</span>
-                    </>
+                <div className="space-y-1.5">
+                  {isSales && onOpenSalesTaskPage && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSalesTaskPage('create_task')}
+                      className="w-full flex items-center justify-center gap-2 p-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>إنشاء مهمة سيلز / أوردر طباعة</span>
+                    </button>
                   )}
-                </motion.button>
+                  <motion.button
+                    key="add-card-btn"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.14 }}
+                    onClick={() => setIsAdding(true)}
+                    className="w-full flex items-center gap-2 p-2 text-xs font-medium text-gray-300 hover:text-white hover:bg-[#333333] rounded-xl transition-colors"
+                  >
+                    {isClients ? (
+                      <>
+                        <UserPlus className="w-4 h-4 text-amber-400" />
+                        <span>إضافة عميل جديد</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-4 h-4 text-blue-400" />
+                        <span>{isSales ? 'إضافة كارت سريع' : 'إضافة مهمة جديدة'}</span>
+                      </>
+                    )}
+                  </motion.button>
+                </div>
               )}
             </AnimatePresence>
           </div>
@@ -3772,6 +4422,9 @@ function BoardView({
   onOpenUsersBoard,
   onOpenFontSelector,
   onOpenParentCardModal,
+  onOpenSalesTaskPage,
+  onOpenEnterpriseSidebar,
+  enterpriseFilters,
   onSignOut,
 }: {
   board: Board;
@@ -3797,6 +4450,9 @@ function BoardView({
   onOpenUsersBoard: () => void;
   onOpenFontSelector?: () => void;
   onOpenParentCardModal?: () => void;
+  onOpenSalesTaskPage?: (mode: 'create_task' | 'manage_finishings') => void;
+  onOpenEnterpriseSidebar?: () => void;
+  enterpriseFilters?: EnterpriseFilterState;
   onSignOut: () => void;
 }) {
   const [activeCard, setActiveCard] = useState<Card | null>(null);
@@ -4315,8 +4971,14 @@ function BoardView({
   return (
     <div className="h-screen flex flex-col trello-board-bg overflow-hidden text-white">
       {/* Top Header (Desktop/Tablet only - Mobile relies on bottom navigation) */}
-      <header className="hidden md:flex bg-[#242424] border-b border-[#333333] px-4 sm:px-5 py-3 items-center justify-between gap-3">
+      <header className="hidden md:flex bg-[#141414] border-b border-[#2A2A2A] px-4 sm:px-5 py-3 items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
+          {onOpenEnterpriseSidebar && enterpriseFilters && (
+            <EnterpriseSidebarTriggerButton
+              filters={enterpriseFilters}
+              onOpenSidebar={onOpenEnterpriseSidebar}
+            />
+          )}
           <button
             onClick={onBack}
             className="flex items-center gap-2 p-1.5 pr-1.5 pl-2.5 rounded-xl text-gray-200 hover:text-white bg-[#303030] hover:bg-[#383838] border border-[#444444] transition-colors flex-shrink-0"
@@ -4391,6 +5053,31 @@ function BoardView({
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0">
+          {(isAdmin || isSalesBoard(board) || isUserInSales(currentProfile, isAdmin, departments)) &&
+            onOpenSalesTaskPage && (
+              <button
+                type="button"
+                onClick={() => onOpenSalesTaskPage('create_task')}
+                className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 px-3.5 py-1.5 rounded-xl shadow-sm transition-colors cursor-pointer"
+                title="إنشاء مهمة سيلز / طلب طباعة جديد وإرسالها لمصمم أو حفظها كمسودة"
+              >
+                <Plus className="w-4 h-4" />
+                <span>مهمة سيلز / أوردر جديد</span>
+              </button>
+            )}
+
+          {isAdmin && onOpenSalesTaskPage && (
+            <button
+              type="button"
+              onClick={() => onOpenSalesTaskPage('manage_finishings')}
+              className="flex items-center gap-1.5 text-xs sm:text-sm text-amber-200 hover:text-white bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+              title="إدارة التشطيبات (للمدير فقط)"
+            >
+              <Settings className="w-4 h-4 text-amber-300" />
+              <span className="hidden lg:inline">إدارة التشطيبات</span>
+            </button>
+          )}
+
           {isAdmin && (
             <button
               onClick={() => setVisibilityTarget({ type: 'board' })}
@@ -4439,8 +5126,29 @@ function BoardView({
         ref={boardScrollRef}
         className="flex-1 overflow-x-auto p-4 sm:p-6 md:pl-20 pb-24 md:pb-6"
       >
-        {(isClients || isAdmin) && (
-          <div className="md:hidden mb-3 flex items-center gap-2">
+        {(isClients || isAdmin || isSalesBoard(board) || isUserInSales(currentProfile, isAdmin, departments)) && (
+          <div className="md:hidden mb-3 flex flex-wrap items-center gap-2">
+            {(isAdmin || isSalesBoard(board) || isUserInSales(currentProfile, isAdmin, departments)) &&
+              onOpenSalesTaskPage && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSalesTaskPage('create_task')}
+                  className="flex items-center gap-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 px-3.5 py-2 rounded-xl shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>مهمة سيلز جديدة</span>
+                </button>
+              )}
+            {isAdmin && onOpenSalesTaskPage && (
+              <button
+                type="button"
+                onClick={() => onOpenSalesTaskPage('manage_finishings')}
+                className="flex items-center gap-1.5 text-xs font-bold text-amber-200 bg-amber-500/15 border border-amber-500/40 px-3 py-2 rounded-xl shrink-0"
+              >
+                <Settings className="w-3.5 h-3.5 text-amber-300" />
+                <span>التشطيبات</span>
+              </button>
+            )}
             {isClients && (
               <div className="relative flex-1">
                 <Search className="w-3.5 h-3.5 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -4518,6 +5226,8 @@ function BoardView({
                     onOpenCardVisibility={(card, colId) =>
                       setVisibilityTarget({ type: 'card', card, columnId: colId })
                     }
+                    isSales={isSalesBoard(board)}
+                    onOpenSalesTaskPage={onOpenSalesTaskPage}
                   />
                 ))}
               </AnimatePresence>
@@ -4712,6 +5422,9 @@ function HomeScreen({
   onOpenUsersBoard,
   onOpenFontSelector,
   onOpenParentCardModal,
+  onOpenSalesTaskPage,
+  onOpenEnterpriseSidebar,
+  enterpriseFilters,
   onPurgeExceptClients,
   onSignOut,
 }: {
@@ -4733,6 +5446,9 @@ function HomeScreen({
   onOpenUsersBoard: () => void;
   onOpenFontSelector: () => void;
   onOpenParentCardModal?: () => void;
+  onOpenSalesTaskPage?: (mode: 'create_task' | 'manage_finishings') => void;
+  onOpenEnterpriseSidebar?: () => void;
+  enterpriseFilters?: EnterpriseFilterState;
   onPurgeExceptClients?: () => Promise<void>;
   onSignOut: () => void;
 }) {
@@ -4757,6 +5473,7 @@ function HomeScreen({
   };
 
   const hasExtraBoards = boards.some((b) => !isClientsBoard(b));
+  const canCreateSalesTask = isAdmin || isUserInSales(currentProfile, isAdmin, departments);
 
   if (showPurgeConfirm && onPurgeExceptClients) {
     return (
@@ -4774,9 +5491,15 @@ function HomeScreen({
   return (
     <div className="min-h-screen bg-transparent text-white">
       {/* Header (Responsive across Mobile, Tablet, and Desktop) */}
-      <header className="bg-[#242424] border-b border-[#333333]">
+      <header className="bg-[#141414] border-b border-[#2A2A2A]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
+            {onOpenEnterpriseSidebar && enterpriseFilters && (
+              <EnterpriseSidebarTriggerButton
+                filters={enterpriseFilters}
+                onOpenSidebar={onOpenEnterpriseSidebar}
+              />
+            )}
             <img
               src="/assets/aistudio/image_da75e260.png"
               alt="إدارة مهام شوشة"
@@ -4795,12 +5518,32 @@ function HomeScreen({
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
+            {canCreateSalesTask && onOpenSalesTaskPage && (
+              <button
+                type="button"
+                onClick={() => onOpenSalesTaskPage('create_task')}
+                className="hidden md:flex bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>مهمة سيلز / أوردر جديد</span>
+              </button>
+            )}
+            {isAdmin && onOpenSalesTaskPage && (
+              <button
+                type="button"
+                onClick={() => onOpenSalesTaskPage('manage_finishings')}
+                className="hidden md:flex bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 hover:text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors items-center gap-1.5 cursor-pointer"
+              >
+                <Settings className="w-4 h-4 text-amber-300" />
+                <span>إدارة التشطيبات</span>
+              </button>
+            )}
             {isAdmin && (
               <button
                 onClick={() => setIsCreating(true)}
-                className="hidden md:flex bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors items-center gap-2"
+                className="hidden md:flex bg-[#2F2F2F] hover:bg-[#383838] border border-[#444444] text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors items-center gap-2"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 text-blue-400" />
                 <span>لوحة جديدة</span>
               </button>
             )}
@@ -4822,17 +5565,39 @@ function HomeScreen({
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 md:pl-20 py-6 sm:py-8 pb-24 md:pb-8">
-        {isAdmin && (
+        {(isAdmin || (canCreateSalesTask && onOpenSalesTaskPage)) && (
           <div className="md:hidden flex flex-wrap items-center gap-2 mb-5">
-            <button
-              type="button"
-              onClick={() => setIsCreating(true)}
-              className="flex-1 bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>لوحة جديدة</span>
-            </button>
-            {hasExtraBoards && onPurgeExceptClients && (
+            {canCreateSalesTask && onOpenSalesTaskPage && (
+              <button
+                type="button"
+                onClick={() => onOpenSalesTaskPage('create_task')}
+                className="flex-1 bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>مهمة سيلز جديدة</span>
+              </button>
+            )}
+            {isAdmin && onOpenSalesTaskPage && (
+              <button
+                type="button"
+                onClick={() => onOpenSalesTaskPage('manage_finishings')}
+                className="flex-1 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Settings className="w-4 h-4 text-amber-300" />
+                <span>إدارة التشطيبات</span>
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsCreating(true)}
+                className="flex-1 bg-[#2F2F2F] hover:bg-[#383838] border border-[#444444] text-white px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4 text-blue-400" />
+                <span>لوحة جديدة</span>
+              </button>
+            )}
+            {isAdmin && hasExtraBoards && onPurgeExceptClients && (
               <button
                 type="button"
                 onClick={() => setShowPurgeConfirm(true)}
@@ -5184,18 +5949,46 @@ function TaskFlowApp() {
   const [showMobileBoardsModal, setShowMobileBoardsModal] = useState(false);
   const [showGlobalPurgeConfirm, setShowGlobalPurgeConfirm] = useState(false);
   const [showNotificationsPage, setShowNotificationsPage] = useState(false);
+  const [salesTaskPageMode, setSalesTaskPageMode] = useState<'create_task' | 'manage_finishings' | null>(null);
+  const [finishingCategories, setFinishingCategories] = useState<FinishingCategoryRecord[]>(
+    DEFAULT_FINISHING_CATEGORIES
+  );
+  const [clientsBoardCards, setClientsBoardCards] = useState<FirestoreCardRecord[]>([]);
 
   const [hasLocalBoardsToImport, setHasLocalBoardsToImport] = useState(false);
   const [isImportingLocal, setIsImportingLocal] = useState(false);
   const [asyncError, setAsyncError] = useState<Error | null>(null);
 
-  if (asyncError) {
+  // Enterprise System States (View-As, Permissions Matrix, Task Routing, Dashboard, Web Push, Filter, Sidebar)
+  const [viewAsUser, setViewAsUser] = useState<ManagedUserRecord | null>(null);
+  const [showEnterpriseSidebar, setShowEnterpriseSidebar] = useState(false);
+  const [showPermissionsMatrix, setShowPermissionsMatrix] = useState(false);
+  const [showEnterpriseTaskRouting, setShowEnterpriseTaskRouting] = useState(false);
+  const [showEnterpriseDashboard, setShowEnterpriseDashboard] = useState(false);
+  const [showNotificationSettings, setShowNotificationSettings] = useState(false);
+  const [enterpriseFilter, setEnterpriseFilter] = useState<EnterpriseFilterState>(DEFAULT_ENTERPRISE_FILTERS);
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const initialNotifsLoadedRef = useRef(false);
+
+  useEffect(() => {
+    document.documentElement.removeAttribute('data-shosha-theme');
+    localStorage.removeItem('shosha_theme_mode');
+  }, []);
+
+  if (asyncError && !isTransientFirestoreConnectionError(asyncError)) {
     throw asyncError;
   }
 
+  const reportFirestoreError = (err: unknown) => {
+    if (isTransientFirestoreConnectionError(err)) {
+      return;
+    }
+    setAsyncError(err instanceof Error ? err : new Error(String(err)));
+  };
+
   const runFirestoreOp = (promise: Promise<unknown>) => {
     void promise.catch((err) => {
-      setAsyncError(err instanceof Error ? err : new Error(String(err)));
+      reportFirestoreError(err);
     });
   };
 
@@ -5224,7 +6017,7 @@ function TaskFlowApp() {
       }
     } catch (err) {
       if (reqId === sessionReqIdRef.current) {
-        setAsyncError(err instanceof Error ? err : new Error(String(err)));
+        reportFirestoreError(err);
       }
     } finally {
       if (reqId === sessionReqIdRef.current) {
@@ -5243,9 +6036,48 @@ function TaskFlowApp() {
     return unsub;
   }, []);
 
-  const currentProfile = session?.profile || null;
-  const isAdmin = Boolean(session?.isAdmin);
-  const isActiveMember = Boolean(firebaseUser && currentProfile && currentProfile.active);
+  const rawCurrentProfile = session?.profile || null;
+  const realIsAdmin = Boolean(session?.isAdmin);
+  // Live profile sync from managedUsers so disabling a user or changing their role/matrix takes effect immediately
+  const liveSyncedProfile = useMemo(() => {
+    if (!rawCurrentProfile) return null;
+    const found = managedUsers.find((u) => u.uid === rawCurrentProfile.uid);
+    return found || rawCurrentProfile;
+  }, [rawCurrentProfile, managedUsers]);
+
+  // Immediate session termination when an account is disabled by Admin
+  useEffect(() => {
+    if (firebaseUser && liveSyncedProfile && liveSyncedProfile.active === false && !realIsAdmin) {
+      void signOutUser();
+    }
+  }, [firebaseUser, liveSyncedProfile, realIsAdmin]);
+
+  const effectiveProfile = viewAsUser || liveSyncedProfile;
+  const isViewAsReadOnly = Boolean(viewAsUser);
+  const currentProfile = effectiveProfile;
+  const isAdmin = isViewAsReadOnly ? effectiveProfile?.role === 'admin' : realIsAdmin;
+  const isActiveMember = Boolean(firebaseUser && liveSyncedProfile && liveSyncedProfile.active);
+
+  // Listen to Service Worker notification clicks to jump directly to the task
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handler = (event: MessageEvent) => {
+      if (event.data?.type === 'SHOSHA_OPEN_TASK_FROM_NOTIFICATION') {
+        const bId = event.data.boardId as string | undefined;
+        const cId = event.data.cardId as string | undefined;
+        if (bId) {
+          setActiveBoardId(bId);
+          setShowUsersBoard(false);
+          setShowNotificationsPage(false);
+          if (cId) {
+            setActiveCardPath([cId]);
+          }
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handler);
+    return () => navigator.serviceWorker.removeEventListener('message', handler);
+  }, []);
 
   // 0b. Apply per-user font preference whenever the logged-in user changes
   useEffect(() => {
@@ -5261,62 +6093,104 @@ function TaskFlowApp() {
     setHasLocalBoardsToImport(!migrated && localSaved.length > 0);
   }, []);
 
-  // 2. Subscribe to Workspace Metadata (Departments, Notifications, Admin Users/Invites)
+  // 2. Subscribe to Workspace Metadata (Departments, Notifications, Finishing Categories, Managed Users)
   useEffect(() => {
     if (!firebaseUser || !isActiveMember) return;
     const unsubs: (() => void)[] = [];
     unsubs.push(
-      subscribeDepartments(setDepartments, (err) => setAsyncError(err)),
-      subscribeUserNotifications(firebaseUser.uid, setNotifications, (err) => setAsyncError(err))
+      subscribeDepartments(setDepartments, (err) => reportFirestoreError(err)),
+      subscribeUserNotifications(
+        firebaseUser.uid,
+        (notifs) => {
+          setNotifications(notifs);
+          if (!initialNotifsLoadedRef.current) {
+            notifs.forEach((n) => seenNotificationIdsRef.current.add(n.id));
+            initialNotifsLoadedRef.current = true;
+          } else {
+            for (const n of notifs) {
+              if (!seenNotificationIdsRef.current.has(n.id)) {
+                seenNotificationIdsRef.current.add(n.id);
+                if (!n.read) {
+                  playNotificationChimeIfEnabled(firebaseUser.uid);
+                  void triggerDesktopNotificationViaServiceWorker(firebaseUser.uid, {
+                    title: n.title,
+                    body: n.message,
+                    relatedBoardId: n.relatedBoardId,
+                    relatedCardId: n.relatedCardId,
+                  });
+                }
+              }
+            }
+          }
+        },
+        (err) => reportFirestoreError(err)
+      ),
+      subscribeFinishingCategories(realIsAdmin, setFinishingCategories),
+      subscribeManagedUsers(
+        (usersList) => {
+          setManagedUsers(usersList);
+          setManagedUsersLoaded(true);
+        },
+        () => {
+          // non-fatal if non-admin before rules deploy
+          setManagedUsersLoaded(true);
+        }
+      )
     );
-    if (isAdmin) {
-      unsubs.push(
-        subscribeManagedUsers(
-          (usersList) => {
-            setManagedUsers(usersList);
-            setManagedUsersLoaded(true);
-          },
-          (err) => setAsyncError(err)
-        ),
-        subscribeUserInvites(setUserInvites, (err) => setAsyncError(err))
-      );
+    if (realIsAdmin) {
+      unsubs.push(subscribeUserInvites(setUserInvites, (err) => reportFirestoreError(err)));
     } else {
-      setManagedUsers([]);
-      setManagedUsersLoaded(false);
       setUserInvites([]);
     }
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [firebaseUser, isActiveMember, isAdmin]);
+  }, [firebaseUser, isActiveMember, realIsAdmin]);
+
+  // 2b. Subscribe to Clients board cards so SalesTaskPage always has the live clients list with codes
+  useEffect(() => {
+    if (!firebaseUser || !isActiveMember) return;
+    const clientsBoard = firestoreBoards.find((b) => isClientsBoard(b));
+    if (!clientsBoard) return;
+    const unsub = subscribeBoardCards(
+      firebaseUser.uid,
+      realIsAdmin,
+      clientsBoard.id,
+      (cards) => setClientsBoardCards(cards),
+      () => undefined
+    );
+    return unsub;
+  }, [firebaseUser, isActiveMember, realIsAdmin, firestoreBoards]);
 
   // 3. Subscribe to Boards (Admin sees all; users see boards where visibleTo contains uid)
   useEffect(() => {
     if (!firebaseUser || !isActiveMember) return;
     const unsub = subscribeBoards(
       firebaseUser.uid,
-      isAdmin,
+      realIsAdmin,
       (records) => {
         setFirestoreBoards(records);
         setBoardsLoaded(true);
       },
-      (err) => setAsyncError(err)
+      (err) => reportFirestoreError(err)
     );
     return unsub;
-  }, [firebaseUser, isActiveMember, isAdmin]);
+  }, [firebaseUser, isActiveMember, realIsAdmin]);
 
-  // 3b. Auto-ensure fixed Clients board ("العملاء") exists for Admin & Sales
+  // 3b. Auto-ensure fixed Clients board ("العملاء"), Sales board ("بورد السيلز"), and Designers board ("بورد المصممين") exist
   useEffect(() => {
-    if (!firebaseUser || !isActiveMember || !isAdmin || !boardsLoaded || !managedUsersLoaded) return;
+    if (!firebaseUser || !isActiveMember || !realIsAdmin || !boardsLoaded || !managedUsersLoaded) return;
     const hasClientsBoard = firestoreBoards.some((b) => isClientsBoard(b));
-    if (hasClientsBoard || ensuringClientsBoardRef.current) return;
+    const hasSalesBoard = firestoreBoards.some((b) => isSalesBoard(b));
+    const hasDesignersBoard = firestoreBoards.some((b) => isDesignersBoard(b));
+    if ((hasClientsBoard && hasSalesBoard && hasDesignersBoard) || ensuringClientsBoardRef.current) return;
     ensuringClientsBoardRef.current = true;
     void ensureFixedClientsBoardInFirestore(managedUsers)
-      .catch((err) => setAsyncError(err instanceof Error ? err : new Error(String(err))))
+      .catch((err) => reportFirestoreError(err))
       .finally(() => {
         ensuringClientsBoardRef.current = false;
       });
-  }, [firebaseUser, isActiveMember, isAdmin, boardsLoaded, managedUsersLoaded, firestoreBoards, managedUsers]);
+  }, [firebaseUser, isActiveMember, realIsAdmin, boardsLoaded, managedUsersLoaded, firestoreBoards, managedUsers]);
 
   // 4. Fetch board card counts via getCountFromServer for HomeScreen
   useEffect(() => {
@@ -5324,7 +6198,7 @@ function TaskFlowApp() {
     let cancelled = false;
     Promise.all(
       firestoreBoards.map(async (b) => {
-        const count = await getBoardCardsCount(firebaseUser.uid, isAdmin, b.id);
+        const count = await getBoardCardsCount(firebaseUser.uid, realIsAdmin, b.id);
         return [b.id, count] as const;
       })
     )
@@ -5339,9 +6213,9 @@ function TaskFlowApp() {
     return () => {
       cancelled = true;
     };
-  }, [firebaseUser, isActiveMember, isAdmin, firestoreBoards]);
+  }, [firebaseUser, isActiveMember, realIsAdmin, firestoreBoards]);
 
-  // 5. Subscribe to Active Board's Cards
+  // 5. Subscribe to Active Board's Cards + check deadlines
   useEffect(() => {
     setActiveBoardCards([]);
     if (!firebaseUser || !isActiveMember || !activeBoardId) {
@@ -5349,41 +6223,133 @@ function TaskFlowApp() {
     }
     const unsub = subscribeBoardCards(
       firebaseUser.uid,
-      isAdmin,
+      realIsAdmin,
       activeBoardId,
       (cards) => {
         setActiveBoardCards(cards);
         setBoardCardCounts((prev) => ({ ...prev, [activeBoardId]: cards.length }));
+        void checkDeadlinesAndDispatchAlerts({
+          cardsByBoard: { [activeBoardId]: cards },
+          adminUids: managedUsers.filter((u) => u.role === 'admin').map((u) => u.uid),
+        });
       },
-      (err) => setAsyncError(err)
+      (err) => reportFirestoreError(err)
     );
     return unsub;
-  }, [firebaseUser, isActiveMember, isAdmin, activeBoardId]);
+  }, [firebaseUser, isActiveMember, realIsAdmin, activeBoardId, managedUsers]);
 
-  // Combine Firestore board records with active board's live cards & filter visible columns for non-admins
+  // Combine Firestore board records with active board's live cards, enforce strict visibility & enterprise filters
   const boards: Board[] = useMemo(() => {
-    return firestoreBoards.map((fb) => {
+    const visibleFirestoreBoards = firestoreBoards.filter((fb) => {
+      if (!currentProfile || isAdmin) return true;
+      return canUserSeeBoard(
+        currentProfile,
+        {
+          visibilityMode: fb.visibilityMode,
+          allowedDepartmentIds: fb.allowedDepartmentIds,
+          deniedDepartmentIds: fb.deniedDepartmentIds,
+          allowedUserIds: fb.allowedUserIds,
+          deniedUserIds: fb.deniedUserIds,
+        },
+        fb.id
+      );
+    });
+
+    return visibleFirestoreBoards.map((fb) => {
       const isSelected = fb.id === activeBoardId;
       const visibleColMetas = currentProfile && !isAdmin
         ? fb.columns.filter((c) => canUserSeeColumn(currentProfile, c))
         : fb.columns;
 
-      const cols: Column[] = visibleColMetas.map((c) => ({
-        id: c.id,
-        title: c.title,
-        departmentId: c.departmentId,
-        visibilityMode: c.visibilityMode,
-        allowedDepartmentIds: c.allowedDepartmentIds,
-        deniedDepartmentIds: c.deniedDepartmentIds,
-        allowedUserIds: c.allowedUserIds,
-        deniedUserIds: c.deniedUserIds,
-        cards: isSelected
+      const cols: Column[] = visibleColMetas.map((c) => {
+        const colRecords = isSelected
           ? activeBoardCards
               .filter((r) => r.columnId === c.id)
               .sort((a, b) => a.order - b.order)
-              .map((r) => r.card)
-          : [],
-      }));
+          : [];
+        const visibleRecords =
+          isSelected && currentProfile
+            ? filterCardsForStrictVisibility(colRecords, currentProfile, fb.id)
+            : colRecords;
+        let colCards: Card[] = visibleRecords.map((r) => r.card as Card);
+
+        // Apply Enterprise Search & Filter Bar criteria
+        if (isSelected) {
+          if (enterpriseFilter.lifecycleStatus && enterpriseFilter.lifecycleStatus !== 'all') {
+            colCards = colCards.filter(
+              (card) =>
+                card.lifecycleStatus === enterpriseFilter.lifecycleStatus ||
+                (card.subCards || []).some((s) => s.lifecycleStatus === enterpriseFilter.lifecycleStatus)
+            );
+          }
+          if (enterpriseFilter.priority && enterpriseFilter.priority !== 'all') {
+            colCards = colCards.filter(
+              (card) =>
+                card.priority === enterpriseFilter.priority ||
+                (card.subCards || []).some((s) => s.priority === enterpriseFilter.priority)
+            );
+          }
+          if (enterpriseFilter.employeeUid && enterpriseFilter.employeeUid !== 'all') {
+            const empUid = enterpriseFilter.employeeUid;
+            colCards = colCards.filter(
+              (card) =>
+                card.assignedDesignerId === empUid ||
+                card.createdByUid === empUid ||
+                (card.assignments || []).some((a) => a.assigneeUid === empUid) ||
+                (card.subCards || []).some(
+                  (s) =>
+                    s.assignedDesignerId === empUid ||
+                    s.createdByUid === empUid ||
+                    (s.assignments || []).some((a) => a.assigneeUid === empUid)
+                )
+            );
+          }
+          if (enterpriseFilter.departmentId && enterpriseFilter.departmentId !== 'all') {
+            const deptUsers = new Set(
+              managedUsers
+                .filter((u) => u.departmentIds.includes(enterpriseFilter.departmentId))
+                .map((u) => u.uid)
+            );
+            colCards = colCards.filter(
+              (card) =>
+                (card.assignedDesignerId && deptUsers.has(card.assignedDesignerId)) ||
+                (card.assignments || []).some((a) => deptUsers.has(a.assigneeUid)) ||
+                (card.subCards || []).some(
+                  (s) =>
+                    (s.assignedDesignerId && deptUsers.has(s.assignedDesignerId)) ||
+                    (s.assignments || []).some((a) => deptUsers.has(a.assigneeUid))
+                )
+            );
+          }
+          if (enterpriseFilter.deadlineFilter && enterpriseFilter.deadlineFilter !== 'all') {
+            const nowMs = Date.now();
+            const checkDue = (d?: string, done?: boolean) => {
+              if (!d || done) return false;
+              const diff = new Date(d).getTime() - nowMs;
+              if (enterpriseFilter.deadlineFilter === 'overdue') return diff < 0;
+              if (enterpriseFilter.deadlineFilter === 'upcoming_24h') return diff >= 0 && diff <= 24 * 3600 * 1000;
+              return false;
+            };
+            colCards = colCards.filter(
+              (card) =>
+                checkDue(card.dueDate, card.completed) ||
+                (card.subCards || []).some((s) => checkDue(s.dueDate, s.completed))
+            );
+          }
+        }
+
+        return {
+          id: c.id,
+          title: c.title,
+          departmentId: c.departmentId,
+          visibilityMode: c.visibilityMode,
+          allowedDepartmentIds: c.allowedDepartmentIds,
+          deniedDepartmentIds: c.deniedDepartmentIds,
+          allowedUserIds: c.allowedUserIds,
+          deniedUserIds: c.deniedUserIds,
+          cards: colCards,
+        };
+      });
       return {
         id: fb.id,
         title: fb.title,
@@ -5399,7 +6365,15 @@ function TaskFlowApp() {
         createdAt: fb.createdAt,
       };
     });
-  }, [firestoreBoards, activeBoardId, activeBoardCards, currentProfile, isAdmin]);
+  }, [
+    firestoreBoards,
+    activeBoardId,
+    activeBoardCards,
+    currentProfile,
+    isAdmin,
+    enterpriseFilter,
+    managedUsers,
+  ]);
 
   const activeBoard = boards.find((b) => b.id === activeBoardId);
   const activeFirestoreBoard = firestoreBoards.find((b) => b.id === activeBoardId);
@@ -5808,10 +6782,54 @@ function TaskFlowApp() {
       );
     }
 
-    if (showUsersBoard && isAdmin && currentProfile) {
+    if (salesTaskPageMode && currentProfile) {
+      const salesBoard =
+        (activeBoard && !isClientsBoard(activeBoard) && !isDesignersBoard(activeBoard)
+          ? activeBoard
+          : null) ||
+        boards.find((b) => isSalesBoard(b)) ||
+        boards.find((b) => !isClientsBoard(b)) ||
+        boards[0];
+      const targetSalesBoardId = salesBoard?.id || FIXED_SALES_BOARD_ID;
+      const targetSalesColId = salesBoard?.columns[0]?.id || 'sales-col-drafts';
+
+      return (
+        <SalesTaskPage
+          isOpen={true}
+          initialMode={salesTaskPageMode}
+          onClose={() => setSalesTaskPageMode(null)}
+          isAdmin={isAdmin}
+          currentUserUid={currentProfile.uid}
+          currentUserName={currentProfile.displayName}
+          clientsList={clientsBoardCards.map((r) => r.card)}
+          finishingCategories={finishingCategories}
+          managedUsers={managedUsers}
+          departments={departments}
+          boards={firestoreBoards}
+          onSaveDraft={async (draftCard) => {
+            await createCardInFirestore(targetSalesBoardId, targetSalesColId, 0, draftCard, [
+              currentProfile.uid,
+            ]);
+            setActiveBoardId(targetSalesBoardId);
+          }}
+          onSendToDesigner={async (taskCard, designer) => {
+            await dispatchSalesTaskToDesignerInFirestore({
+              card: taskCard,
+              salesBoardId: targetSalesBoardId,
+              designer,
+              sender: { uid: currentProfile.uid, displayName: currentProfile.displayName },
+              allBoards: firestoreBoards,
+            });
+            setActiveBoardId(targetSalesBoardId);
+          }}
+        />
+      );
+    }
+
+    if (showUsersBoard && realIsAdmin && liveSyncedProfile) {
       return (
         <UsersManagementPage
-          currentAdminUid={currentProfile.uid}
+          currentAdminUid={liveSyncedProfile.uid}
           departments={departments}
           users={managedUsers}
           invites={userInvites}
@@ -5820,16 +6838,28 @@ function TaskFlowApp() {
             await syncWorkspaceVisibility(nextUsers, targetBoards ?? firestoreBoards);
           }}
           onBack={() => setShowUsersBoard(false)}
+          onOpenPermissionsMatrix={() => setShowPermissionsMatrix(true)}
+          onViewAsUser={(u) => {
+            setViewAsUser(u);
+            setShowUsersBoard(false);
+          }}
         />
       );
     }
 
     const activeBoardPerm = activeBoard ? getUserBoardPermission(currentProfile, activeBoard.id) : 'none';
-    const activePermissions: UserPermissions = isAdmin
+    const activePermissions: UserPermissions = isViewAsReadOnly
+      ? { canCreateCards: false, canEditCards: false, canMoveCards: false, canDeleteCards: false }
+      : isAdmin
       ? currentProfile.permissions
       : activeBoardPerm === 'view' || (activeBoard && activeBoardPerm === 'none')
       ? { canCreateCards: false, canEditCards: false, canMoveCards: false, canDeleteCards: false }
-      : currentProfile.permissions;
+      : {
+          ...currentProfile.permissions,
+          canCreateCards:
+            currentProfile.permissions.canCreateCards &&
+            canUserCreateTask(currentProfile, activeBoard?.id),
+        };
 
     // If a card is open in the dedicated page:
     if (activeBoard && activeCardPath.length > 0) {
@@ -5944,6 +6974,24 @@ function TaskFlowApp() {
                 managedUsers
               );
             }}
+            onDispatchDraftToDesigner={async (designer) => {
+              await dispatchSalesTaskToDesignerInFirestore({
+                card: rootCard,
+                salesBoardId: activeBoard.id,
+                designer,
+                sender: { uid: currentProfile.uid, displayName: currentProfile.displayName },
+                allBoards: firestoreBoards,
+              });
+            }}
+            onSubmitDesignerDesign={async (submission) => {
+              await submitDesignerDesignInFirestore({
+                boardId: activeBoard.id,
+                cardId: rootCard.id,
+                currentCard: rootCard,
+                submission,
+                allBoards: firestoreBoards,
+              });
+            }}
             onOpenNotifications={() => setShowNotificationsPage(true)}
             onUpdateCardVisibility={(nextVis, notify) =>
               runFirestoreOp(
@@ -6057,6 +7105,9 @@ function TaskFlowApp() {
           onOpenUsersBoard={() => setShowUsersBoard(true)}
           onOpenFontSelector={() => setShowFontModal(true)}
           onOpenParentCardModal={() => setShowParentCardModal(true)}
+          onOpenSalesTaskPage={(mode) => setSalesTaskPageMode(mode)}
+          onOpenEnterpriseSidebar={() => setShowEnterpriseSidebar(true)}
+          enterpriseFilters={enterpriseFilter}
           onSignOut={handleSignOut}
         />
       );
@@ -6086,6 +7137,9 @@ function TaskFlowApp() {
         onOpenUsersBoard={() => setShowUsersBoard(true)}
         onOpenFontSelector={() => setShowFontModal(true)}
         onOpenParentCardModal={() => setShowParentCardModal(true)}
+        onOpenSalesTaskPage={(mode) => setSalesTaskPageMode(mode)}
+        onOpenEnterpriseSidebar={() => setShowEnterpriseSidebar(true)}
+        enterpriseFilters={enterpriseFilter}
         onPurgeExceptClients={async () => {
           await purgeAllBoardsExceptClients(managedUsers);
           setActiveBoardId(null);
@@ -6115,6 +7169,8 @@ function TaskFlowApp() {
     ? 'page-font'
     : showParentCardModal
     ? 'page-parent-card'
+    : salesTaskPageMode
+    ? `page-sales-task-${salesTaskPageMode}`
     : showMobileBoardsModal
     ? 'page-board-switcher'
     : showNotificationsPage
@@ -6138,18 +7194,116 @@ function TaskFlowApp() {
   return (
     <>
       <div className="fixed inset-0 z-0 pointer-events-none uiverse-dot-pattern-bg" />
-      <div className="relative z-10 min-h-screen">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={viewKey}
-            initial={{ opacity: 0, y: 10, scale: 0.992 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.992 }}
-            transition={{ duration: 0.24, ease: SMOOTH_EASE }}
-          >
-            {renderContent()}
-          </motion.div>
-        </AnimatePresence>
+      <div className="relative z-10 min-h-screen flex flex-col">
+        {/* Read-only View-As User Banner for Admin */}
+        {viewAsUser && (
+          <ViewAsUserBanner
+            targetUser={viewAsUser}
+            departments={departments}
+            onExitViewAs={() => setViewAsUser(null)}
+          />
+        )}
+
+        {/* Enterprise Global Command & Search/Filter Sidebar Drawer */}
+        {firebaseUser && isActiveMember && boardsLoaded && currentProfile && (
+          <EnterpriseSearchFilterBar
+            isOpen={showEnterpriseSidebar}
+            onClose={() => setShowEnterpriseSidebar(false)}
+            filters={enterpriseFilter}
+            onChangeFilters={setEnterpriseFilter}
+            departments={departments}
+            users={managedUsers}
+            isAdmin={realIsAdmin}
+            canRouteTask={!isViewAsReadOnly && canUserCreateTask(currentProfile, activeBoard?.id)}
+            onOpenRouteTaskModal={() => setShowEnterpriseTaskRouting(true)}
+            onOpenPermissionsMatrix={() => setShowPermissionsMatrix(true)}
+            onOpenEnterpriseDashboard={() => setShowEnterpriseDashboard(true)}
+            onOpenNotificationSettings={() => setShowNotificationSettings(true)}
+          />
+        )}
+
+        <div className="flex-1">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={viewKey}
+              initial={{ opacity: 0, y: 10, scale: 0.992 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.992 }}
+              transition={{ duration: 0.24, ease: SMOOTH_EASE }}
+            >
+              {renderContent()}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+
+        {/* Force Password Change Modal on First Login */}
+        {firebaseUser && isActiveMember && liveSyncedProfile && liveSyncedProfile.mustChangePassword && (
+          <ForcePasswordChangeModal
+            user={liveSyncedProfile}
+            onPasswordChanged={() => {
+              void refreshSession(auth.currentUser, true);
+            }}
+            onSignOut={handleSignOut}
+          />
+        )}
+
+        {/* Enterprise Modals: Permissions Matrix, Task Routing, Web Push Settings, Admin Dashboard */}
+        {firebaseUser && isActiveMember && liveSyncedProfile && (
+          <>
+            {showPermissionsMatrix && (
+              <PermissionsMatrixModal
+                onClose={() => setShowPermissionsMatrix(false)}
+                users={managedUsers}
+                boards={firestoreBoards}
+                departments={departments}
+                allCardsByBoard={
+                  activeBoardId ? { [activeBoardId]: activeBoardCards } : {}
+                }
+                onSelectViewAsUser={(u) => setViewAsUser(u)}
+                onSyncVisibility={async () => {
+                  await syncWorkspaceVisibility(managedUsers, firestoreBoards);
+                }}
+              />
+            )}
+
+            {showEnterpriseTaskRouting && (
+              <EnterpriseTaskRoutingModal
+                onClose={() => setShowEnterpriseTaskRouting(false)}
+                actor={currentProfile || liveSyncedProfile}
+                sourceBoardId={activeBoard?.id || firestoreBoards[0]?.id || 'board-sales-fixed'}
+                users={managedUsers}
+                departments={departments}
+                boards={firestoreBoards}
+                allCardsByBoard={
+                  activeBoardId ? { [activeBoardId]: activeBoardCards } : {}
+                }
+                onRoutedSuccess={() => {
+                  // Real-time Firestore listener updates cards automatically
+                }}
+              />
+            )}
+
+            {showNotificationSettings && (
+              <NotificationSettingsAndWebPushModal
+                onClose={() => setShowNotificationSettings(false)}
+                user={liveSyncedProfile}
+              />
+            )}
+
+            {realIsAdmin && showEnterpriseDashboard && (
+              <AdminEnterpriseDashboardModal
+                onClose={() => setShowEnterpriseDashboard(false)}
+                actor={liveSyncedProfile}
+                users={managedUsers}
+                departments={departments}
+                boards={firestoreBoards}
+                allCardsByBoard={
+                  activeBoardId ? { [activeBoardId]: activeBoardCards } : {}
+                }
+              />
+            )}
+          </>
+        )}
 
         {firebaseUser && isActiveMember && boardsLoaded && (
           <>

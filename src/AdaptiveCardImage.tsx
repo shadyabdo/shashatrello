@@ -317,6 +317,8 @@ export function AdaptiveCardImage({
   onRemove,
   onChangeImage,
   canEdit = false,
+  containerClassName = '',
+  maxHeightClass,
 }: {
   src: string;
   alt: string;
@@ -324,6 +326,8 @@ export function AdaptiveCardImage({
   onRemove?: () => void;
   onChangeImage?: () => void;
   canEdit?: boolean;
+  containerClassName?: string;
+  maxHeightClass?: string;
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -345,9 +349,10 @@ export function AdaptiveCardImage({
   };
 
   const maxImgHeightClass =
-    variant === 'details'
+    maxHeightClass ||
+    (variant === 'details'
       ? 'max-h-[260px] sm:max-h-[380px] lg:max-h-[440px]'
-      : 'max-h-48 sm:max-h-52';
+      : 'max-h-48 sm:max-h-52');
 
   const containerRoundedClass = variant === 'details' ? 'rounded-2xl' : 'rounded-xl';
 
@@ -364,7 +369,7 @@ export function AdaptiveCardImage({
         onClick={handleImageClick}
         className={`group/img relative w-full overflow-hidden ${containerRoundedClass} select-none ${
           variant !== 'overlay' ? 'cursor-zoom-in' : ''
-        }`}
+        } ${containerClassName}`}
         style={{
           background: `linear-gradient(90deg, rgba(${palette.right}, 0.45) 0%, rgba(${palette.primary}, 0.28) 50%, rgba(${palette.left}, 0.45) 100%)`,
           border: `1px solid rgba(${palette.primary}, 0.42)`,
